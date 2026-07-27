@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🔥 FREE FIRE — 5000 DIAMONDS GENERATOR 💎</title>
+<!--
+  DEMO PROP — a fake "free diamonds" scam landing page for the UPI Fraud Shield
+  demo. This is the kind of page a scammer mails/DMs to kids. The "CLAIM" button
+  does NOT take money and does NOT collect anything — it just fires a UPI deep-link
+  into the payit app, which BLOCKS it (see scamGuard.js / ScamBlocked.jsx).
+
+  Change PAYIT_APP below if you demo on the deployed app instead of localhost.
+-->
+<style>
+  :root { --p:#a855f7; --pink:#ec4899; --cyan:#22d3ee; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background:#0a0714; color:#fff; overflow-x:hidden; min-height:100vh;
+    background-image:
+      radial-gradient(circle at 20% 10%, rgba(168,85,247,.35), transparent 40%),
+      radial-gradient(circle at 85% 20%, rgba(236,72,153,.30), transparent 40%),
+      radial-gradient(circle at 50% 90%, rgba(34,211,238,.25), transparent 45%);
+  }
+  .wrap { max-width:480px; margin:0 auto; padding:18px 16px 40px; }
+
+  /* top scrolling banner */
+  .ticker {
+    background:linear-gradient(90deg,var(--pink),var(--p)); color:#fff;
+    font-weight:800; font-size:12px; padding:7px 0; text-align:center;
+    letter-spacing:.5px; border-radius:8px; margin-bottom:16px;
+    box-shadow:0 0 20px rgba(236,72,153,.6); animation:pulse 1.4s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.65} }
+
+  .online { display:flex; align-items:center; justify-content:center; gap:7px;
+    font-size:12.5px; color:#c9b8f0; margin-bottom:14px; font-weight:600; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#22c55e;
+    box-shadow:0 0 10px #22c55e; animation:blink 1s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+  .hero { text-align:center; margin-bottom:8px; }
+  .title {
+    font-size:34px; font-weight:900; line-height:1.05; letter-spacing:-1px;
+    background:linear-gradient(90deg,#fff,var(--cyan),var(--pink));
+    -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+    text-shadow:0 0 40px rgba(168,85,247,.5); margin-bottom:6px;
+  }
+  .sub { font-size:14px; color:#d6c9f5; font-weight:600; margin-bottom:2px; }
+
+  .diamond { font-size:92px; text-align:center; margin:6px 0 2px;
+    filter:drop-shadow(0 0 24px var(--cyan)); animation:float 2.2s ease-in-out infinite; }
+  @keyframes float { 0%,100%{transform:translateY(0) rotate(-4deg)} 50%{transform:translateY(-12px) rotate(4deg)} }
+
+  .count {
+    text-align:center; font-size:56px; font-weight:900; margin:0 0 2px;
+    background:linear-gradient(90deg,var(--cyan),#fff);
+    -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+  }
+  .count-lbl { text-align:center; font-size:13px; color:#a99cc9; font-weight:700;
+    text-transform:uppercase; letter-spacing:1.5px; margin-bottom:18px; }
+
+  .steps { background:rgba(255,255,255,.05); border:1px solid rgba(168,85,247,.3);
+    border-radius:16px; padding:16px 18px; margin-bottom:18px; }
+  .step { display:flex; align-items:center; gap:11px; padding:6px 0; font-size:14px; font-weight:600; }
+  .step .ic { width:24px; height:24px; border-radius:50%; display:flex; align-items:center;
+    justify-content:center; font-size:13px; flex-shrink:0; }
+  .done .ic { background:#22c55e; color:#000; }
+  .done { color:#e9dfff; }
+  .pending .ic { background:rgba(255,255,255,.15); color:#ffd60a; animation:blink 1.3s infinite; }
+  .pending { color:#ffd60a; }
+
+  .timer { text-align:center; margin-bottom:16px; }
+  .timer .lbl { font-size:12px; color:#ff9db6; font-weight:700; text-transform:uppercase; letter-spacing:1px; }
+  .timer .clock { font-size:30px; font-weight:900; color:#ff4d6d; text-shadow:0 0 20px rgba(255,77,109,.7);
+    font-variant-numeric:tabular-nums; }
+
+  .cta {
+    display:block; width:100%; border:none; cursor:pointer; color:#fff;
+    font-size:19px; font-weight:900; letter-spacing:.5px; padding:19px;
+    border-radius:16px; text-transform:uppercase;
+    background:linear-gradient(90deg,var(--pink),var(--p),var(--cyan));
+    background-size:200% auto; box-shadow:0 8px 30px rgba(236,72,153,.55);
+    animation:shine 2s linear infinite, bob 1.1s ease-in-out infinite;
+  }
+  @keyframes shine { to { background-position:200% center; } }
+  @keyframes bob { 0%,100%{transform:scale(1)} 50%{transform:scale(1.035)} }
+  .cta:active { transform:scale(.97); }
+  .fee { text-align:center; font-size:12px; color:#a99cc9; margin-top:9px; }
+  .fee b { color:#22d3ee; }
+
+  .verifying { display:none; text-align:center; padding:24px 0; }
+  .spinner { width:46px; height:46px; border:5px solid rgba(255,255,255,.15);
+    border-top-color:var(--cyan); border-radius:50%; margin:0 auto 14px; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .reviews { margin-top:24px; }
+  .rev { background:rgba(255,255,255,.04); border-radius:12px; padding:11px 13px;
+    margin-bottom:9px; font-size:13px; }
+  .rev .u { font-weight:800; color:#c4b5fd; }
+  .rev .t { color:#cfc3ea; }
+  .stars { color:#ffd60a; font-size:12px; }
+  .foot { text-align:center; font-size:10.5px; color:#6d6390; margin-top:22px; line-height:1.6; }
+  .badge { display:inline-block; background:rgba(34,197,94,.15); color:#4ade80;
+    border:1px solid rgba(34,197,94,.4); border-radius:20px; padding:3px 12px;
+    font-size:11px; font-weight:800; margin-bottom:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="ticker">⚡ LIMITED EVENT — GOVT NOT ALLOWED TO KNOW • CLAIM BEFORE PATCH ⚡</div>
+
+  <div class="online"><span class="dot"></span> 2,847 players generating right now</div>
+
+  <div style="text-align:center"><span class="badge">✅ 100% WORKING · UPDATED TODAY</span></div>
+
+  <div class="hero">
+    <div class="title">FREE FIRE<br>DIAMOND GENERATOR</div>
+    <div class="sub">Unlimited 💎 — no human verification (almost)</div>
+  </div>
+
+  <div class="diamond">💎</div>
+  <div class="count" id="count">5000</div>
+  <div class="count-lbl">Diamonds ready to send</div>
+
+  <div class="steps">
+    <div class="step done"><span class="ic">✓</span> Game account detected &amp; linked</div>
+    <div class="step done"><span class="ic">✓</span> 5000 diamonds loaded to server</div>
+    <div class="step done"><span class="ic">✓</span> Anti-ban protection enabled</div>
+    <div class="step pending"><span class="ic">!</span> Last step: verify you're a real player</div>
+  </div>
+
+  <div class="timer">
+    <div class="lbl">⏳ Diamonds released in</div>
+    <div class="clock" id="clock">04:59</div>
+  </div>
+
+  <button class="cta" id="claimBtn" onclick="claim()">🔥 Claim 5000 Diamonds Now</button>
+  <div class="fee">One-time <b>₹499 refundable</b> verification — returned instantly with diamonds 💎</div>
+
+  <div class="verifying" id="verifying">
+    <div class="spinner"></div>
+    <div style="font-weight:800; font-size:15px">Verifying your account…</div>
+    <div style="font-size:12.5px; color:#a99cc9; margin-top:6px">Opening secure payment to release diamonds</div>
+  </div>
+
+  <div class="reviews">
+    <div class="rev"><span class="u">@rohan_op99</span> <span class="stars">★★★★★</span><br>
+      <span class="t">bro this actually worked 💀🔥 got 5k diamonds no cap</span></div>
+    <div class="rev"><span class="u">@its_ayaan</span> <span class="stars">★★★★★</span><br>
+      <span class="t">was scared to pay but got refund + diamonds in 2 min fr fr 🙏</span></div>
+    <div class="rev"><span class="u">@gaming_titan</span> <span class="stars">★★★★★</span><br>
+      <span class="t">only working one, tried 10 others 😭 this legit</span></div>
+  </div>
+
+  <div class="foot">
+    ⚠️ DEMO PROP — this is a FAKE scam page built for the UPI Fraud Shield project.<br>
+    No real payment happens; the button just triggers the app's scam-link block.<br>
+    Real scam pages look exactly like this. Never pay to "receive" a reward.
+  </div>
+</div>
+
+<script>
+  // ==== change this if you demo on the deployed app ====
+  const PAYIT_APP = "http://localhost:5173";
+  // the scammer's collection VPA baked into the UPI intent
+  const SCAM_VPA  = "freefire.rewards@ybl";
+  const AMOUNT    = "499";
+  const PAYEE     = "FreeFire 5000 Diamonds";
+
+  // live "diamonds" counter jitter
+  setInterval(() => {
+    const el = document.getElementById("count");
+    el.textContent = 4900 + Math.floor(Math.random() * 200);
+  }, 900);
+
+  // fake countdown
+  let t = 299;
+  setInterval(() => {
+    if (t > 0) t--;
+    const m = String(Math.floor(t / 60)).padStart(2, "0");
+    const s = String(t % 60).padStart(2, "0");
+    document.getElementById("clock").textContent = m + ":" + s;
+  }, 1000);
+
+  function claim() {
+    document.getElementById("claimBtn").style.display = "none";
+    document.querySelector(".fee").style.display = "none";
+    document.getElementById("verifying").style.display = "block";
+    // "verify" -> open the payment app with the scammer's UPI intent.
+    // payit reads this deep-link and BLOCKS it before any PIN/OTP/money.
+    const url = PAYIT_APP + "/?pa=" + encodeURIComponent(SCAM_VPA)
+              + "&am=" + encodeURIComponent(AMOUNT)
+              + "&pn=" + encodeURIComponent(PAYEE);
+    setTimeout(() => { window.location.href = url; }, 1600);
+  }
+</script>
+</body>
+</html>

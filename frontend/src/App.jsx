@@ -19,6 +19,8 @@ import OnboardingFlow from './screens/OnboardingFlow';
 import PayeeSelector from './screens/PayeeSelector';
 import ReferPage from './screens/ReferPage';
 import AutopayPage from './screens/AutopayPage';
+import ScamBlocked from './screens/ScamBlocked';
+import { scamCheck, parseUpiIntent } from './scamGuard';
 import { api, getDeviceId, saveSession, getSession, clearSession, loginWithPasskey, hasPasskey,
          setToken, newIdempotencyKey } from './api';
 
@@ -53,6 +55,7 @@ function App() {
   const [payAmount, setPayAmount] = useState("");
   const [payeeVpa] = useState("priya.sharma@okhdfc");   // default fallback VPA (name-only flows)
   const [selectedPayee, setSelectedPayee] = useState(null);  // {name, vpa} — exact target when a real contact is tapped
+  const [scamCase, setScamCase] = useState(null);            // scam deep-link that was blocked (see scamGuard)
   const [pinModal, setPinModal] = useState(null);       // {amount, isInvest} pending payment
   const [pinInput, setPinInput] = useState("");         // entered UPI PIN
 
@@ -280,6 +283,33 @@ function App() {
       setNotifications([]);
     }, 3500);
   };
+
+  // --- SCAM DEEP-LINK GUARD ---
+  // A "Free Fire free diamonds" style link opens the app pre-filled to a
+  // scammer's VPA (?upi=upi://pay?pa=... or ?pa=...&am=...&pn=...). Once the app
+  // is unlocked and logged in we read that intent and, if the payee is a known
+  // game-reward scam, STOP it before any payment/PIN/OTP — see scamGuard.js.
+  const scamLinkHandled = useRef(false);
+  useEffect(() => {
+    if (scamLinkHandled.current || booting || !currentUser) return;
+    const intent = parseUpiIntent(window.location.search);
+    if (!intent) return;
+    scamLinkHandled.current = true;
+    const verdict = scamCheck(intent.vpa, { source: 'external-link', payeeName: intent.name });
+    if (verdict.scam) {
+      setScamCase({ ...intent, reason: verdict.reason, severity: verdict.severity });
+      pushScreen('scam-blocked');
+      triggerNotification('Scam link blocked — payment stopped', 'alert');
+    } else {
+      // Clean deep-link -> take the user to a normal, pre-filled transfer.
+      setRecipient(intent.name || intent.vpa);
+      setSelectedPayee({ name: intent.name || intent.vpa, vpa: intent.vpa });
+      if (intent.amount) setPayAmount(String(intent.amount));
+      pushScreen('transfer');
+    }
+    // Clear the query so a refresh doesn't replay the intent.
+    try { window.history.replaceState({}, '', window.location.pathname); } catch { /* ignore */ }
+  }, [booting, currentUser]);
 
   // Log Kill Switch changes (skip the initial mount so nothing pops on load)
   const frozenInit = useRef(true);
@@ -895,6 +925,10 @@ triggerNotification("Identity verified. Account unlocked.", "info");
             onBack={popScreen}
             onSubmitSuccess={handleFraudReportSuccess}
           />
+        );
+      case 'scam-blocked':
+        return (
+          <ScamBlocked caseData={scamCase} onClose={() => resetToScreen('banking')} />
         );
       case 'refer':
         return (

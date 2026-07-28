@@ -15,7 +15,11 @@ Endpoints
 Run:  .venv/bin/python -m uvicorn ml.fraud_service:app --host 127.0.0.1 --port 8002
 """
 from __future__ import annotations
+import asyncio
+import json
+import os
 import time
+import urllib.request
 from typing import Any
 
 from fastapi import FastAPI
@@ -29,12 +33,43 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 
 engine: FraudEngine | None = None
 
+# --- continuous post-payment monitoring ---
+# The engine does not only score a payment and forget it. On a timer it asks the
+# backend to re-scan every account that recently received money, so a fresh
+# account that turns into a mule HOURS later (after every real-time window) is
+# still caught. Watch-only by default (MONITOR_ESCALATE=1 to also auto-file with
+# the bank). The ML never stops watching.
+BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8001")
+MONITOR_INTERVAL = int(os.getenv("MONITOR_INTERVAL", "45"))       # seconds between sweeps
+MONITOR_ESCALATE = os.getenv("MONITOR_ESCALATE", "0") == "1"      # off by default (safe on shared DB)
+
+
+async def _monitor_loop():
+    path, method = ("/monitor/sweep", "POST") if MONITOR_ESCALATE else ("/monitor/watchlist", "GET")
+    while True:
+        try:
+            req = urllib.request.Request(
+                BACKEND_URL + path, method=method,
+                data=b"{}" if method == "POST" else None,
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                d = json.loads(r.read().decode())
+            print(f"[monitor] watching {d.get('watched_count')} accounts · "
+                  f"{d.get('mule_like_count')} mule-like"
+                  + (f" · escalated {d.get('escalated_count')}" if MONITOR_ESCALATE else ""),
+                  flush=True)
+        except Exception as e:
+            print(f"[monitor] sweep skipped ({e.__class__.__name__}: {e})", flush=True)
+        await asyncio.sleep(MONITOR_INTERVAL)
+
 
 @app.on_event("startup")
-def _load():
+async def _load():
     global engine
     engine = FraudEngine()          # loads the XGBoost model + SHAP explainer once
-    print("Fraud scoring service up on :8002 — model + graph loaded")
+    asyncio.create_task(_monitor_loop())   # never-stopping post-payment monitoring
+    print(f"Fraud scoring service up on :8002 — model + graph loaded · "
+          f"monitoring every {MONITOR_INTERVAL}s (escalate={MONITOR_ESCALATE})")
 
 
 class Feats(BaseModel):

@@ -1343,9 +1343,18 @@ def _ml_provisional_block(con, feats, receiver_vpa, txid, out):
     con.execute("""INSERT INTO blacklist (entity_type, entity_value, reason, created_at)
                    VALUES ('account', ?, ?, ?)""",
                 (receiver_vpa, f"ML auto-block (provisional, score {out['score']}) — pending bank review", now_iso()))
+    # Give the bank the WHY, not a one-liner: the score, the account's own behaviour
+    # (how new it is, how many people paid in, how much it forwarded on), and the
+    # signals that fired. The desk should see why we doubted it without trusting us.
+    racc = con.execute("SELECT * FROM accounts WHERE id=?", (feats["_receiver_id"],)).fetchone()
+    m = _monitor_metrics(con, racc) if racc else {}
+    why = (f"Fraud score {out['score']}/100 (BLOCK). "
+           f"Account is {r_age}d old; {m.get('fan_in_24h', fan_in)} different senders paid in (24h); "
+           f"forwarded {m.get('forwarded_pct', 0)}% of what it received — classic mule behaviour. "
+           "Signals: " + "; ".join(out["reasons"][:4]))
     con.execute("""INSERT INTO fraud_reports (reported_vpa, reporter_vpa, reason, amount_lost, status, created_at)
                    VALUES (?,?,?,?,?,?)""",
-                (receiver_vpa, "SYSTEM/ML", "ML auto-flag: " + "; ".join(out["reasons"][:3]), 0, "ml_provisional", now_iso()))
+                (receiver_vpa, "SYSTEM/ML", why, 0, "ml_provisional", now_iso()))
     con.execute("INSERT INTO alerts (transaction_id, status, severity, created_at) VALUES (?,?,?,?)",
                 (txid, "ml_auto_block", "high", now_iso()))
     return {"account_blocked": receiver_vpa, "status": "provisional_pending_bank_review", "score": out["score"]}
@@ -1503,6 +1512,133 @@ def _file_chain_case_to_bank(con, ring, out, txid):
                 (txid, "chain_reported", "high", now_iso()))
     return {"reported_accounts": filed, "victim": victim_vpa, "path": ring,
             "status": "filed_with_bank_pending_review"}
+
+
+# ---------------------------------------------------------------------------
+# CONTINUOUS POST-PAYMENT MONITORING
+#
+# Scoring at pay-time is one snapshot. A fresh account that received money and
+# looked innocent (A -> C scored SAFE) can turn into a mule HOURS later, when it
+# forwards that money on — past every real-time window. So the fraud engine keeps
+# watching: on a timer it re-scores every account that recently received money on
+# its CURRENT behaviour. One that has started acting like a mule — fresh + passed
+# almost everything on, or many senders paying in — is escalated to the bank, even
+# though its original payment was SAFE. The ML never stops monitoring.
+#
+# Read-and-report only: like every other engine action it FILES with the bank and
+# holds a suspect account provisionally; it never moves money, and the bank clears
+# a wrong hold. Escalation is opt-in (escalate=True) so a plain "watchlist" view
+# can show what is being watched without changing anything.
+# ---------------------------------------------------------------------------
+def _monitor_metrics(con, acc):
+    """This account's CURRENT 24h behaviour — the mule fingerprint, recomputed live."""
+    day = (datetime.now() - timedelta(hours=24)).isoformat()
+    aid = acc["id"]
+    fan_in = con.execute(
+        """SELECT COUNT(DISTINCT sender_account_id) c FROM transactions
+           WHERE receiver_account_id=? AND status IN ('success','flagged') AND created_at>?""",
+        (aid, day)).fetchone()["c"]
+    fan_out = con.execute(
+        """SELECT COUNT(DISTINCT receiver_account_id) c FROM transactions
+           WHERE sender_account_id=? AND status IN ('success','flagged') AND created_at>?""",
+        (aid, day)).fetchone()["c"]
+    got = float(con.execute(
+        """SELECT COALESCE(SUM(amount),0) s FROM transactions
+           WHERE receiver_account_id=? AND status IN ('success','flagged') AND created_at>?""",
+        (aid, day)).fetchone()["s"])
+    sent = float(con.execute(
+        """SELECT COALESCE(SUM(amount),0) s FROM transactions
+           WHERE sender_account_id=? AND status IN ('success','flagged') AND created_at>?""",
+        (aid, day)).fetchone()["s"])
+    return {"fan_in_24h": fan_in, "fan_out_24h": fan_out,
+            "received_24h": round(got, 2), "sent_24h": round(sent, 2),
+            "forwarded_pct": round(sent / got * 100, 1) if got else 0.0,
+            "age_days": _account_age_days(acc), "lifetime_txns": acc["txn_count"] or 0}
+
+
+def _monitor_verdict(m, acc):
+    """Is this account, RIGHT NOW, behaving like a mule? Conservative on purpose —
+    a fresh account that PASSED money on, not one that merely received and kept it
+    (a genuine new user getting paid). Returns the reasons, or None if it looks fine."""
+    if acc["is_merchant"] or acc["blacklisted"]:
+        return None
+    if m["age_days"] > 180 and m["lifetime_txns"] >= 5:      # established -> trusted
+        return None
+    reasons = []
+    if m["age_days"] < 30 and m["received_24h"] > 0 and m["sent_24h"] > 0 and m["forwarded_pct"] >= 80:
+        reasons.append(f"fresh account forwarded {m['forwarded_pct']}% of what it received (24h)")
+    if m["fan_in_24h"] >= 5:
+        reasons.append(f"{m['fan_in_24h']} different senders paid in (24h)")
+    if m["fan_out_24h"] >= 8:
+        reasons.append(f"paid out to {m['fan_out_24h']} accounts (24h)")
+    return reasons or None
+
+
+def _monitor_sweep(con, escalate=True):
+    """One monitoring pass. Re-scores every fresh account that received money in the
+    last 72h on its current behaviour; escalates the mule-like ones to the bank when
+    escalate=True. Returns the full watch list either way."""
+    since = (datetime.now() - timedelta(hours=72)).isoformat()
+    rows = con.execute(
+        """SELECT DISTINCT a.* FROM accounts a
+           JOIN transactions t ON t.receiver_account_id=a.id
+           WHERE t.status IN ('success','flagged') AND t.created_at>?
+             AND a.is_merchant=0 AND a.blacklisted=0 AND a.account_age_days < 90
+           LIMIT 200""", (since,)).fetchall()
+    watched, escalated = [], []
+    for acc in rows:
+        m = _monitor_metrics(con, acc)
+        why = _monitor_verdict(m, acc)
+        entry = {"vpa": acc["vpa"], **m, "mule_like": bool(why), "why": why or []}
+        if why and escalate:
+            dup = con.execute(
+                """SELECT 1 FROM fraud_reports WHERE reported_vpa=? AND reporter_vpa='SYSTEM/ML'
+                   AND status='ml_provisional' AND reason LIKE '%monitor_mule%'""",
+                (acc["vpa"],)).fetchone()
+            if dup:
+                entry["already_reported"] = True
+            else:
+                bundle = {"pattern": "monitor_mule", "vpa": acc["vpa"], "metrics": m,
+                          "why": why, "detected_at": now_iso(),
+                          "note": "flagged by continuous post-payment monitoring, not at pay time"}
+                con.execute(
+                    """INSERT INTO fraud_reports (reported_vpa, reporter_vpa, reason, amount_lost,
+                                                  status, created_at) VALUES (?,?,?,?,?,?)""",
+                    (acc["vpa"], "SYSTEM/ML", json.dumps(bundle), m["received_24h"],
+                     "ml_provisional", now_iso()))
+                if (m["age_days"] < 10) or (m["fan_in_24h"] >= 5):   # suspect -> provisional hold
+                    con.execute("UPDATE accounts SET blacklisted=1 WHERE vpa=?", (acc["vpa"],))
+                    con.execute(
+                        """INSERT INTO blacklist (entity_type, entity_value, reason, created_at)
+                           VALUES ('account', ?, ?, ?)""",
+                        (acc["vpa"], "Provisional hold — continuous monitoring flagged mule behaviour",
+                         now_iso()))
+                    entry["provisionally_held"] = True
+                escalated.append(entry)
+        watched.append(entry)
+    if escalate:
+        con.commit()
+    watched.sort(key=lambda e: (not e["mule_like"], -e["forwarded_pct"]))
+    return {"swept_at": now_iso(), "watched_count": len(watched),
+            "mule_like_count": sum(1 for e in watched if e["mule_like"]),
+            "escalated_count": len(escalated), "escalated": escalated, "watched": watched}
+
+
+@app.post("/monitor/sweep")
+def monitor_sweep(con=Depends(get_db)):
+    """One pass of continuous post-payment monitoring — the fraud engine calls this on
+    a timer so the ML never stops watching. Every account that recently received money
+    is re-scored on its CURRENT behaviour; a fresh one now acting like a mule (passed
+    almost everything on, or high fan-in) is escalated to the bank, even if the original
+    payment scored SAFE. Read + report only; no money moves."""
+    return _monitor_sweep(con, escalate=True)
+
+
+@app.get("/monitor/watchlist")
+def monitor_watchlist(con=Depends(get_db)):
+    """What continuous monitoring is watching right now, each account with its live
+    behaviour — no escalation, just the view."""
+    return _monitor_sweep(con, escalate=False)
 
 
 def _file_chain_victim_cases(con, ring, blocked_txid):
@@ -1995,7 +2131,10 @@ def bank_pending(con=Depends(get_db)):
            ORDER BY fr.id DESC LIMIT 20""").fetchall()
 
     pending_reversals = con.execute(
-        """SELECT al.transaction_id, t.amount, sa.vpa AS payer, ra.vpa AS payee, al.created_at
+        """SELECT al.transaction_id, t.amount, sa.vpa AS payer, ra.vpa AS payee, al.created_at,
+                  (SELECT fr.reason FROM fraud_reports fr
+                   WHERE fr.reported_vpa = ra.vpa AND fr.reporter_vpa='SYSTEM/ML'
+                   ORDER BY fr.id DESC LIMIT 1) AS why
            FROM alerts al JOIN transactions t ON t.id = al.transaction_id
                 JOIN accounts sa ON sa.id = t.sender_account_id
                 JOIN accounts ra ON ra.id = t.receiver_account_id
@@ -2025,9 +2164,27 @@ def bank_pending(con=Depends(get_db)):
             out_rows.append(d)
         return out_rows
 
+    # Give each held refund a WHY — the reason the account it was paid into is
+    # under suspicion — so the desk sees why the money is held, not just "held".
+    def _rev_rows(rows):
+        out_rows = []
+        for r in rows:
+            d = dict(r)
+            raw = (d.get("why") or "").strip()
+            if raw.startswith("{"):
+                try:
+                    b = json.loads(raw)
+                    raw = ("Paid into a mule chain: " + " → ".join(b["path"])) if b.get("path") \
+                          else "; ".join(b.get("reasons", []))[:160] or "Paid into a flagged account."
+                except Exception:
+                    raw = ""
+            d["why"] = raw or None
+            out_rows.append(d)
+        return out_rows
+
     return {
         "pending_account_reviews": _expand(pending_accounts),
-        "pending_reversals": [dict(r) for r in pending_reversals],
+        "pending_reversals": _rev_rows(pending_reversals),
         "bank_decisions": _expand(decided),
         "note": ("The fraud engine REQUESTS; the bank decides. A provisional ML block is "
                  "cleared (account unblocked) if the bank's own evidence doesn't hold."),

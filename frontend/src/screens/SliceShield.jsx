@@ -29,6 +29,20 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 
+// ₹ with grouping, no messy decimals (₹33,175 not ₹33174.99).
+const money = (n) => '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN');
+// Server timestamps are naive; the deployed backend is on a UTC server, so mark
+// them UTC and show in IST — else times read 5h30m off.
+const when = (s) => {
+  try {
+    if (!s) return '';
+    const hasTz = /[zZ]|[+\-]\d\d:?\d\d$/.test(s);
+    const iso = hasTz ? s : s + 'Z';
+    return new Date(iso).toLocaleString('en-IN',
+      { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+  } catch { return s || ''; }
+};
+
 const SliceShield = ({
   isFrozen = false,
   setIsFrozen,
@@ -1172,9 +1186,9 @@ const SliceShield = ({
               </button>
             </div>
             <p style={styles.drawerDesc}>
-              The app never freezes another bank's account or moves its money. The fraud engine
-              files a REQUEST here; the bank rules on its own evidence — and UNBLOCKS an account
-              the engine wrongly caught.
+              The app can't freeze another bank's account or move its money — it can only ASK.
+              The bank checks its own records and decides, and removes the hold if the app got
+              it wrong.
             </p>
 
             {opsLoading && <p style={styles.emptyText}>Loading the bank queue…</p>}
@@ -1184,27 +1198,29 @@ const SliceShield = ({
               <>
                 {/* 1. accounts the ML blocked, waiting on the bank */}
                 <span style={styles.drawerSubTitle}>
-                  ⚠️ Engine → Bank · awaiting review ({(bankData.pending_account_reviews || []).length})
+                  ⚠️ Accounts to review ({(bankData.pending_account_reviews || []).length})
                 </span>
                 <div style={styles.logsDrawerList}>
                   {(bankData.pending_account_reviews || []).length === 0 ? (
-                    <p style={styles.emptyText}>No account escalations pending.</p>
+                    <p style={styles.emptyText}>Nothing to review right now.</p>
                   ) : (
                     bankData.pending_account_reviews.map((r, i) => (
                       <div key={i} style={styles.suspectCard}>
                         <div style={styles.scanRow}>
                           <span style={styles.scanMerchant}>{r.vpa}</span>
-                          <span style={styles.scanTagOrange}>PROVISIONAL BLOCK</span>
+                          <span style={styles.scanTagOrange}>TEMP HOLD</span>
                         </div>
                         <span style={styles.scanTime}>
-                          age {r.age_days}d • {r.is_merchant ? 'merchant' : 'personal'} • {r.reason}
+                          account {r.age_days} days old • {r.is_merchant ? 'shop' : 'personal'}
+                          {r.created_at ? ` • flagged ${when(r.created_at)}` : ''}
                         </span>
+                        <span style={styles.scanTime}>Why: {r.reason}</span>
                         <button
                           onClick={() => reviewAccount(r.vpa)}
                           disabled={bankBusy === r.vpa}
                           style={styles.bankReviewBtn}
                         >
-                          {bankBusy === r.vpa ? 'Bank reviewing…' : 'Run bank review'}
+                          {bankBusy === r.vpa ? 'Checking…' : 'Review this account'}
                         </button>
                       </div>
                     ))
@@ -1215,16 +1231,18 @@ const SliceShield = ({
                 {(bankData.pending_reversals || []).length > 0 && (
                   <>
                     <span style={styles.drawerSubTitle}>
-                      ⏳ Reversals held (need a 1930 / CFCFRMS reference)
+                      ⏳ Money on hold — needs a police complaint (1930)
                     </span>
                     <div style={styles.logsDrawerList}>
                       {bankData.pending_reversals.map((r, i) => (
                         <div key={i} style={styles.suspectCard}>
                           <div style={styles.scanRow}>
-                            <span style={styles.scanMerchant}>#{r.transaction_id} · ₹{r.amount}</span>
-                            <span style={styles.scanTagOrange}>LIEN</span>
+                            <span style={styles.scanMerchant}>Payment #{r.transaction_id} · {money(r.amount)}</span>
+                            <span style={styles.scanTagOrange}>ON HOLD</span>
                           </div>
-                          <span style={styles.scanTime}>{r.payer} → {r.payee}</span>
+                          <span style={styles.scanTime}>
+                            {r.payer} → {r.payee}{r.created_at ? ` • ${when(r.created_at)}` : ''}
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -1233,11 +1251,11 @@ const SliceShield = ({
 
                 {/* 3. what the bank already ruled */}
                 <span style={styles.drawerSubTitle}>
-                  ✅ Bank rulings ({(bankData.bank_decisions || []).length})
+                  ✅ Decided ({(bankData.bank_decisions || []).length})
                 </span>
                 <div style={styles.logsDrawerList}>
                   {(bankData.bank_decisions || []).length === 0 ? (
-                    <p style={styles.emptyText}>No rulings yet.</p>
+                    <p style={styles.emptyText}>Nothing decided yet.</p>
                   ) : (
                     bankData.bank_decisions.map((d, i) => {
                       const cleared = d.status === 'cleared';
@@ -1246,10 +1264,12 @@ const SliceShield = ({
                           <div style={styles.scanRow}>
                             <span style={styles.scanMerchant}>{d.vpa}</span>
                             <span style={cleared ? styles.scanTagSafe : styles.scanTagAlert}>
-                              {cleared ? 'CLEARED → UNBLOCKED' : 'CONFIRMED → BLOCKED'}
+                              {cleared ? 'NOT FRAUD — hold removed' : 'FRAUD — stays blocked'}
                             </span>
                           </div>
-                          <span style={styles.scanTime}>{d.reason}</span>
+                          <span style={styles.scanTime}>
+                            {d.reason}{d.created_at ? ` • ${when(d.created_at)}` : ''}
+                          </span>
                         </div>
                       );
                     })

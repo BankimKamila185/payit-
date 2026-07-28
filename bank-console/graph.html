@@ -144,6 +144,8 @@
     .seg button:hover { transform: none; background: rgba(255,255,255,.07); color: var(--on-navy); }
     .seg button.on { background: var(--tan); color: var(--ink); }
 
+    #reset { margin-left: auto; font-size: 14px; padding: 8px 16px; }
+
     .legend { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
     .legend span {
       display: inline-flex; align-items: center; gap: 8px;
@@ -165,11 +167,6 @@
       border-radius: 22px;
       padding: 12px;
       box-shadow: var(--sh-1);
-      animation: rise .4s var(--ease) both;
-    }
-    @keyframes rise {
-      from { opacity: 0; transform: translateY(10px); }
-      to   { opacity: 1; transform: translateY(0); }
     }
     .board .inner {
       background: var(--navy-plot);
@@ -180,13 +177,15 @@
     #net { display: block; width: 100%; aspect-ratio: 1000 / 620; touch-action: none; cursor: grab; }
     #net.dragging { cursor: grabbing; }
 
-    /* hover focus — dim everything not connected to the hovered account */
+    /* hover focus — dim everything not connected to the hovered account.
+       Node placement itself never animates; only this dimming fades. */
     #net .edge  { transition: opacity .18s var(--ease), stroke-width .18s var(--ease); }
     #net .node  { transition: opacity .18s var(--ease); cursor: pointer; }
     #net .ring  { opacity: 0; transition: opacity .18s var(--ease); }
-    #net.focus .edge, #net.focus .node { opacity: .13; }
-    #net.focus .edge.hot { opacity: .95; stroke-width: 2.6; }
-    #net.focus .node.hot { opacity: 1; }
+    #net.spin .edge, #net.spin .node, #net.spin .ring { transition: none; }
+    #net.focus .edge, #net.focus .node { opacity: .1 !important; }
+    #net.focus .edge.hot { opacity: .95 !important; stroke-width: 2.6; }
+    #net.focus .node.hot { opacity: 1 !important; }
     #net .node.pick .ring { opacity: 1; }
 
     .hint {
@@ -249,6 +248,7 @@
       .page-title { font-size: 34px; }
       #net { aspect-ratio: 1000 / 900; }
       #tip { width: 240px; }
+      #reset { margin-left: 0; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
@@ -276,7 +276,7 @@
 
 <main>
   <h1 class="page-title">Who paid who</h1>
-  <p class="page-sub">Every circle is an account. Every arrow is money moving, pointing at the person who received it. Hover anyone to see their details.</p>
+  <p class="page-sub">Every sphere is an account. Every arrow is money moving, pointing at the person who received it. Drag the canvas to spin the network and reach the accounts sitting behind it.</p>
 
   <div class="bar">
     <div class="seg" id="filter">
@@ -288,24 +288,27 @@
       <span><i class="k-review"></i>Needed a check</span>
       <span><i class="k-safe"></i>Nothing flagged</span>
     </div>
+    <button id="reset">Reset view</button>
   </div>
 
   <div class="board">
     <div class="inner">
-      <svg id="net" viewBox="0 0 1000 620" role="img" aria-label="Network of accounts and the payments between them"></svg>
+      <svg id="net" viewBox="0 0 1000 620" role="img" aria-label="Three-dimensional network of accounts and the payments between them"></svg>
       <div class="void" id="void" hidden></div>
     </div>
   </div>
 
   <div class="hint">
-    <span>Drag a circle to move it</span>
-    <span>Bigger circle = more money through the account</span>
+    <span>Drag to spin the network</span>
+    <span>Scroll to zoom in and out</span>
+    <span>Faded circles sit further back</span>
     <span id="hCount"></span>
   </div>
 
   <div class="foot">
     Built from the most recent scored payments. A circle turns <b>red</b> or <b>amber</b> based on the
     worst outcome on money coming <i>in</i> — so the people who were paid light up, not the people who paid.
+    The layout is solved once and then held still; spinning only moves the camera, never the accounts.
   </div>
 </main>
 
@@ -324,15 +327,9 @@ const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
 
 const money = (n) => "₹" + Number(n||0).toLocaleString("en-IN");
-const shortMoney = (n) => {
-  n = Number(n||0);
-  if (n >= 1e7) return "₹" + (n/1e7).toFixed(n>=1e8?0:1) + "Cr";
-  if (n >= 1e5) return "₹" + (n/1e5).toFixed(n>=1e6?0:1) + "L";
-  if (n >= 1000) return "₹" + (n/1000).toFixed(n>=1e4?0:1) + "k";
-  return "₹" + Math.round(n).toLocaleString("en-IN");
-};
 const handle = (v) => String(v||"").split("@")[0];
 const esc = (s) => String(s==null?"":s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const clamp = (v,lo,hi) => Math.max(lo, Math.min(hi, v));
 
 async function jget(p){
   try { const r = await fetch(API+p); return {ok:r.ok, data: await r.json().catch(()=>null)}; }
@@ -348,9 +345,21 @@ const COLOR = { safe:"#8F9AA2", review:"#FAB219", block:"#D03B3B" };
 const LABEL = { safe:"Nothing flagged", review:"Needed a check", block:"Blocked money in" };
 
 const VW = 1000, VH = 620;
+const R3  = 285;    /* world half-extent of the account cloud */
+const CAM = 1550;   /* focal length used by the perspective divide */
+
 const svg = $("net"), tip = $("tip");
 let NODES = [], EDGES = [], FEED = [], META = new Map();
-let filter = "all", raf = 0, temp = 0, hoverId = null, drag = null;
+let filter = "all", hoverId = null;
+
+/* last solved 3-D position per account, so a background refresh re-uses the
+   layout instead of throwing the network into a fresh arrangement */
+const POS = new Map();
+
+/* camera — the only thing that ever moves */
+const VIEW0 = { yaw: 0.62, pitch: -0.3, zoom: 1 };
+let yaw = VIEW0.yaw, pitch = VIEW0.pitch, zoom = VIEW0.zoom;
+let orbit = null, pending = 0, FIT = 1;
 
 /* ── tooltip ─────────────────────────────────────────────── */
 function tipFor(n){
@@ -388,7 +397,8 @@ function build(){
   const ensure = (v) => {
     if (!nodes.has(v)) nodes.set(v, {
       id:v, sent:0, recv:0, out:new Set(), inn:new Set(),
-      risk:0, reasons:new Set(), meta:META.get(v)||null, x:0, y:0, dx:0, dy:0, r:14, fixed:false,
+      risk:0, reasons:new Set(), meta:META.get(v)||null,
+      x:0, y:0, z:0, fx:0, fy:0, fz:0, r:14,
     });
     return nodes.get(v);
   };
@@ -405,7 +415,7 @@ function build(){
     if (rank > r.risk) r.risk = rank;
     if (rank > 0) (t.reasons||[]).forEach(x => r.reasons.add(String(x)));
 
-    const k = t.sender + " " + t.receiver;
+    const k = t.sender + " " + t.receiver;
     const e = edges.get(k) || { s: t.sender, t: t.receiver, amt:0, n:0, risk:0 };
     e.amt += amt; e.n++; e.risk = Math.max(e.risk, rank);
     edges.set(k, e);
@@ -418,14 +428,6 @@ function build(){
 
   EDGES = [...edges.values()].map(e => ({ ...e, s: nodes.get(e.s), t: nodes.get(e.t) }));
 
-  /* deterministic seeding — a ring, so the first frame is never a pile in the middle */
-  const N = NODES.length || 1;
-  NODES.forEach((n,i) => {
-    const a = (i / N) * Math.PI * 2;
-    n.x = VW/2 + Math.cos(a) * VW*0.30 + ((i*37) % 15 - 7);
-    n.y = VH/2 + Math.sin(a) * VH*0.30 + ((i*53) % 15 - 7);
-  });
-
   $("hCount").textContent = `${NODES.length} accounts · ${EDGES.length} payment routes`;
   const empty = !NODES.length;
   $("void").hidden = !empty;
@@ -434,96 +436,159 @@ function build(){
     : "No scored payments yet.";
 }
 
-/* ── force layout (Fruchterman–Reingold) ─────────────────── */
-function step(){
+/* ── 3-D layout, solved once ─────────────────────────────────
+   Fruchterman–Reingold in three dimensions. It runs to completion
+   synchronously before anything is drawn, so the network is already
+   at rest on the first frame — nothing ever settles on screen. */
+function layout(){
   const N = NODES.length;
   if (!N) return;
-  const k = Math.sqrt((VW * VH) / N) * 0.52;
 
-  for (const n of NODES) { n.dx = 0; n.dy = 0; }
+  let known = 0;
+  NODES.forEach((n,i) => {
+    const p = POS.get(n.id);
+    if (p) { n.x = p.x; n.y = p.y; n.z = p.z; known++; return; }
+    /* Fibonacci sphere — deterministic and evenly spread, so a cold start
+       is never a pile in the middle waiting to be untangled */
+    const t   = (i + 0.5) / N;
+    const phi = Math.acos(1 - 2*t);
+    const th  = Math.PI * (1 + Math.sqrt(5)) * i;
+    n.x = Math.sin(phi) * Math.cos(th) * R3 * 0.85;
+    n.y = Math.sin(phi) * Math.sin(th) * R3 * 0.85;
+    n.z = Math.cos(phi) * R3 * 0.85;
+  });
 
-  /* every pair pushes apart */
-  for (let i = 0; i < N; i++) {
-    const a = NODES[i];
-    for (let j = i + 1; j < N; j++) {
-      const b = NODES[j];
-      let dx = a.x - b.x, dy = a.y - b.y;
-      let d = Math.hypot(dx, dy);
-      if (d < 0.01) { dx = (i % 7) - 3 + 0.5; dy = (j % 7) - 3 + 0.5; d = Math.hypot(dx, dy) || 0.01; }
-      let f = (k * k) / d;
-      const touch = a.r + b.r + 10;
-      if (d < touch) f *= 2.4;                 /* hard shove so circles never overlap */
-      const ux = dx / d, uy = dy / d;
-      a.dx += ux * f; a.dy += uy * f;
-      b.dx -= ux * f; b.dy -= uy * f;
-    }
-  }
-  /* a payment pulls the two accounts together */
-  for (const e of EDGES) {
-    const dx = e.s.x - e.t.x, dy = e.s.y - e.t.y;
-    const d = Math.hypot(dx, dy) || 0.01;
-    const f = (d * d) / k, ux = dx / d, uy = dy / d;
-    e.s.dx -= ux * f; e.s.dy -= uy * f;
-    e.t.dx += ux * f; e.t.dy += uy * f;
-  }
-  /* drift to the middle, then move by at most `temp` this tick */
-  for (const n of NODES) {
-    if (n.fixed) continue;
-    n.dx += (VW/2 - n.x) * 0.013;
-    n.dy += (VH/2 - n.y) * 0.013;
-    const d = Math.hypot(n.dx, n.dy) || 0.01;
-    const lim = Math.min(d, temp);
-    n.x += n.dx / d * lim;
-    n.y += n.dy / d * lim;
-    n.x = Math.max(n.r + 10, Math.min(VW - n.r - 10, n.x));
-    n.y = Math.max(n.r + 10, Math.min(VH - n.r - 10, n.y));
-  }
-  temp *= 0.982;
-  separate();
-  if (!drag) recenter();
-}
+  /* the solver is O(N²) per pass, so spend a fixed budget of pair-work rather
+     than a fixed pass count — a big graph then costs the same wall-clock as a
+     small one. A warm start is already near equilibrium and needs far fewer. */
+  const budget = clamp(Math.round(6e6 / (N*N)), 90, 420);
+  const iters = known === N ? Math.min(110, budget) : budget;
+  const k = Math.cbrt((8 * R3 * R3 * R3) / N) * 0.60;
+  let temp = R3 * 0.15;
 
-/* The separation pass always walks pairs in i<j order, which nudges the whole
-   cluster one way until it piles against the boundary clamp. Re-centring the
-   bounding box each tick keeps the composition balanced in the canvas. */
-function recenter(){
-  if (!NODES.length) return;
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const n of NODES) {
-    minX = Math.min(minX, n.x - n.r); maxX = Math.max(maxX, n.x + n.r);
-    minY = Math.min(minY, n.y - n.r); maxY = Math.max(maxY, n.y + n.r);
-  }
-  const dx = (VW - (minX + maxX)) / 2, dy = (VH - (minY + maxY)) / 2;
-  if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) return;
-  for (const n of NODES) { n.x += dx; n.y += dy; }
-}
+  for (let it = 0; it < iters; it++) {
+    for (const n of NODES) { n.fx = 0; n.fy = 0; n.fz = 0; }
 
-/* Forces alone leave circles overlapping once the graph gets dense (~70 accounts),
-   so resolve penetration positionally: any two circles closer than their radii
-   get pushed apart by half the overlap each. Cheap, and it always converges. */
-function separate(){
-  const N = NODES.length;
-  for (let pass = 0; pass < 2; pass++) {
+    /* every pair pushes apart */
     for (let i = 0; i < N; i++) {
       const a = NODES[i];
       for (let j = i + 1; j < N; j++) {
         const b = NODES[j];
-        let dx = b.x - a.x, dy = b.y - a.y;
-        let d = Math.hypot(dx, dy);
-        const min = a.r + b.r + 7;
-        if (d >= min) continue;
-        if (d < 0.01) { dx = ((i + j) % 5) - 2 + 0.3; dy = ((i * 3 + j) % 5) - 2 + 0.3; d = Math.hypot(dx, dy); }
-        const push = (min - d) / 2, ux = dx / d, uy = dy / d;
-        if (!a.fixed) { a.x -= ux * push; a.y -= uy * push; }
-        if (!b.fixed) { b.x += ux * push; b.y += uy * push; }
+        let dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+        let d = Math.hypot(dx, dy, dz);
+        if (d < 0.01) {
+          dx = (i % 7) - 3 + 0.5; dy = (j % 7) - 3 + 0.5; dz = ((i + j) % 7) - 3 + 0.5;
+          d = Math.hypot(dx, dy, dz) || 0.01;
+        }
+        let f = (k * k) / d;
+        if (d < a.r + b.r + 12) f *= 2.6;        /* hard shove so spheres never interpenetrate */
+        const ux = dx/d, uy = dy/d, uz = dz/d;
+        a.fx += ux*f; a.fy += uy*f; a.fz += uz*f;
+        b.fx -= ux*f; b.fy -= uy*f; b.fz -= uz*f;
       }
     }
+    /* a payment pulls the two accounts together */
+    for (const e of EDGES) {
+      const dx = e.s.x - e.t.x, dy = e.s.y - e.t.y, dz = e.s.z - e.t.z;
+      const d = Math.hypot(dx, dy, dz) || 0.01;
+      const f = (d * d) / k, ux = dx/d, uy = dy/d, uz = dz/d;
+      e.s.fx -= ux*f; e.s.fy -= uy*f; e.s.fz -= uz*f;
+      e.t.fx += ux*f; e.t.fy += uy*f; e.t.fz += uz*f;
+    }
+    /* drift to the origin, then move by at most `temp` this pass */
     for (const n of NODES) {
-      n.x = Math.max(n.r + 10, Math.min(VW - n.r - 10, n.x));
-      n.y = Math.max(n.r + 10, Math.min(VH - n.r - 10, n.y));
+      n.fx -= n.x * 0.014; n.fy -= n.y * 0.014; n.fz -= n.z * 0.014;
+      const d = Math.hypot(n.fx, n.fy, n.fz) || 0.01;
+      const lim = Math.min(d, temp);
+      n.x += n.fx/d*lim; n.y += n.fy/d*lim; n.z += n.fz/d*lim;
+    }
+    temp *= 0.988;
+    if (it % 3 === 0) separate();
+  }
+
+  for (let i = 0; i < 6; i++) separate();
+  center();
+  NODES.forEach(n => POS.set(n.id, { x:n.x, y:n.y, z:n.z }));
+  fit();
+}
+
+/* The cloud is a ball, so its projected size barely changes as it spins —
+   size it once against the shorter side and every rotation stays in frame. */
+function fit(){
+  let ext = 0;
+  for (const n of NODES) {
+    const L = Math.hypot(n.x, n.y, n.z);
+    /* sweep this account's depth across the ball — that covers every rotation
+       it can ever reach, including the one that throws it widest on screen */
+    for (let i = 0; i <= 20; i++) {
+      const z = -L + 2*L * (i/20);
+      const perp = Math.sqrt(Math.max(0, L*L - z*z));
+      ext = Math.max(ext, (perp + n.r) * CAM / (CAM + z));
     }
   }
+  FIT = Math.min(1, (Math.min(VW, VH)/2 - 10) / Math.max(1, ext));
 }
+
+/* Forces alone leave spheres interpenetrating once the graph gets dense, so
+   resolve penetration positionally: any two closer than their radii get pushed
+   apart by half the overlap each. Cheap, and it always converges. */
+function separate(){
+  const N = NODES.length;
+  for (let i = 0; i < N; i++) {
+    const a = NODES[i];
+    for (let j = i + 1; j < N; j++) {
+      const b = NODES[j];
+      let dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+      let d = Math.hypot(dx, dy, dz);
+      const min = a.r + b.r + 8;
+      if (d >= min) continue;
+      if (d < 0.01) {
+        dx = ((i + j) % 5) - 2 + 0.3; dy = ((i*3 + j) % 5) - 2 + 0.3; dz = ((i + j*3) % 5) - 2 + 0.3;
+        d = Math.hypot(dx, dy, dz);
+      }
+      const push = (min - d) / 2, ux = dx/d, uy = dy/d, uz = dz/d;
+      a.x -= ux*push; a.y -= uy*push; a.z -= uz*push;
+      b.x += ux*push; b.y += uy*push; b.z += uz*push;
+    }
+  }
+  /* keep the cloud inside a sphere so nothing drifts out of frame */
+  const lid = R3 * 1.12;
+  for (const n of NODES) {
+    const d = Math.hypot(n.x, n.y, n.z);
+    if (d > lid) { const s = lid / d; n.x *= s; n.y *= s; n.z *= s; }
+  }
+}
+
+/* the pair passes walk in i<j order, which nudges the whole cluster one way —
+   re-centring on the centroid keeps the composition balanced in frame */
+function center(){
+  let cx = 0, cy = 0, cz = 0;
+  for (const n of NODES) { cx += n.x; cy += n.y; cz += n.z; }
+  const N = NODES.length;
+  cx /= N; cy /= N; cz /= N;
+  for (const n of NODES) { n.x -= cx; n.y -= cy; n.z -= cz; }
+}
+
+/* ── camera ──────────────────────────────────────────────── */
+/* rotate about Y (yaw) then X (pitch), then divide by depth */
+function project(){
+  const cy = Math.cos(yaw),   sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  for (const n of NODES) {
+    const x1 =  n.x*cy + n.z*sy;
+    const z1 = -n.x*sy + n.z*cy;
+    const y2 =  n.y*cp - z1*sp;
+    const z2 =  n.y*sp + z1*cp;
+    const s  = CAM / (CAM + z2) * zoom * FIT;
+    n.px = VW/2 + x1*s;
+    n.py = VH/2 + y2*s;
+    n.ps = s;
+    n.pz = z2;                       /* larger = further from the camera */
+  }
+}
+/* 1 at the front of the cloud, .42 at the very back — the depth cue that tells
+   you which accounts you are looking through */
+const depth = (z) => 1 - (clamp(z / (R3 * 1.25), -1, 1) + 1) / 2 * 0.58;
 
 /* ── draw ────────────────────────────────────────────────── */
 function paint(){
@@ -537,8 +602,10 @@ function paint(){
       <path d="M0,1.5 L9,5 L0,8.5 z" fill="${COLOR[k]}" opacity=".9"/>
     </marker>`).join("");
 
-  svg.innerHTML = `<defs>${hatch}${marks}</defs><g id="gE"></g><g id="gN"></g>`;
-  const gE = svg.querySelector("#gE"), gN = svg.querySelector("#gN");
+  /* one stage group: edges and spheres share a draw list that is re-sorted by
+     depth every frame, so what is in front actually paints in front */
+  svg.innerHTML = `<defs>${hatch}${marks}</defs><g id="gS"></g>`;
+  const gS = svg.querySelector("#gS");
 
   EDGES.forEach(e => {
     const ln = document.createElementNS(NS, "line");
@@ -547,9 +614,8 @@ function paint(){
     ln.setAttribute("stroke", COLOR[k]);
     ln.setAttribute("stroke-width", e.risk ? 1.9 : 1.4);
     ln.setAttribute("stroke-linecap", "round");
-    ln.setAttribute("opacity", e.risk ? .7 : .42);
     ln.setAttribute("marker-end", `url(#ar-${k})`);
-    e.el = ln; gE.appendChild(ln);
+    e.el = ln; gS.appendChild(ln);
   });
 
   NODES.forEach(n => {
@@ -573,38 +639,62 @@ function paint(){
 
     g.append(ring, c);
     n.el = g; n.ringEl = ring;
-    gN.appendChild(g);
+    gS.appendChild(g);
 
+    /* hovering works the same at any depth — spin the back round and it is
+       just as reachable as anything in front */
     g.addEventListener("pointerenter", ev => {
+      if (orbit) return;
       hoverId = n.id; applyFocus(); showTip(tipFor(n), ev);
     });
-    g.addEventListener("pointermove", ev => { if (!drag) showTip(tipFor(n), ev); });
+    g.addEventListener("pointermove", ev => { if (!orbit) showTip(tipFor(n), ev); });
     g.addEventListener("pointerleave", () => { hoverId = null; applyFocus(); hideTip(); });
-    g.addEventListener("pointerdown", ev => {
-      ev.preventDefault();
-      drag = n; n.fixed = true;
-      svg.classList.add("dragging");
-      svg.setPointerCapture?.(ev.pointerId);
-      temp = Math.max(temp, 6); kick();
-    });
   });
 
-  place();
+  render();
 }
 
-/* push current positions into the DOM */
-function place(){
-  for (const n of NODES) n.el?.setAttribute("transform", `translate(${n.x.toFixed(1)},${n.y.toFixed(1)})`);
+/* project, position, fade by depth, then re-sort the draw list back-to-front */
+function render(){
+  if (!NODES.length) return;
+  project();
+
+  for (const n of NODES) {
+    if (!n.el) continue;
+    n.el.setAttribute("transform", `translate(${n.px.toFixed(1)},${n.py.toFixed(1)}) scale(${n.ps.toFixed(3)})`);
+    n.el.setAttribute("opacity", depth(n.pz).toFixed(2));
+  }
+
   for (const e of EDGES) {
     if (!e.el) continue;
-    const dx = e.t.x - e.s.x, dy = e.t.y - e.s.y;
+    const dx = e.t.px - e.s.px, dy = e.t.py - e.s.py;
     const d = Math.hypot(dx, dy) || 1;
-    const ux = dx / d, uy = dy / d;
-    e.el.setAttribute("x1", (e.s.x + ux * (e.s.r + 3)).toFixed(1));
-    e.el.setAttribute("y1", (e.s.y + uy * (e.s.r + 3)).toFixed(1));
-    e.el.setAttribute("x2", (e.t.x - ux * (e.t.r + 9)).toFixed(1));
-    e.el.setAttribute("y2", (e.t.y - uy * (e.t.r + 9)).toFixed(1));
+    const ux = dx/d, uy = dy/d;
+    const r1 = e.s.r * e.s.ps + 3, r2 = e.t.r * e.t.ps + 9;
+    if (d <= r1 + r2 + 1) { e.el.setAttribute("opacity", 0); continue; }
+    e.el.setAttribute("x1", (e.s.px + ux*r1).toFixed(1));
+    e.el.setAttribute("y1", (e.s.py + uy*r1).toFixed(1));
+    e.el.setAttribute("x2", (e.t.px - ux*r2).toFixed(1));
+    e.el.setAttribute("y2", (e.t.py - uy*r2).toFixed(1));
+    const base = e.risk ? .7 : .42;
+    e.el.setAttribute("opacity", (base * depth((e.s.pz + e.t.pz)/2)).toFixed(2));
   }
+
+  const gS = svg.querySelector("#gS");
+  if (!gS) return;
+  const draw = [];
+  for (const e of EDGES) if (e.el) draw.push({ z: (e.s.pz + e.t.pz)/2, el: e.el });
+  for (const n of NODES) if (n.el) draw.push({ z: n.pz, el: n.el });
+  draw.sort((a,b) => b.z - a.z);            /* furthest first — painter's order */
+  const frag = document.createDocumentFragment();
+  for (const it of draw) frag.appendChild(it.el);
+  gS.appendChild(frag);
+}
+
+/* one render per input event, coalesced onto the next frame */
+function schedule(){
+  if (pending) return;
+  pending = requestAnimationFrame(() => { pending = 0; render(); });
 }
 
 /* dim everything that isn't the hovered account or one of its counterparties */
@@ -628,45 +718,49 @@ function applyFocus(){
   svg.classList.add("focus");
 }
 
-function kick(){
-  if (raf) return;
-  const loop = () => {
-    step(); place();
-    if (temp > 0.35 || drag) raf = requestAnimationFrame(loop);
-    else { raf = 0; }
-  };
-  raf = requestAnimationFrame(loop);
-}
-
-/* drag — map pointer position into viewBox coordinates */
-function ptToView(ev){
-  const r = svg.getBoundingClientRect();
-  return { x: (ev.clientX - r.left) / r.width * VW, y: (ev.clientY - r.top) / r.height * VH };
-}
-svg.addEventListener("pointermove", ev => {
-  if (!drag) return;
-  const p = ptToView(ev);
-  drag.x = Math.max(drag.r + 10, Math.min(VW - drag.r - 10, p.x));
-  drag.y = Math.max(drag.r + 10, Math.min(VH - drag.r - 10, p.y));
-  place(); hideTip();
+/* ── orbit + zoom — the camera moves, the accounts never do ── */
+svg.addEventListener("pointerdown", ev => {
+  ev.preventDefault();
+  orbit = { x: ev.clientX, y: ev.clientY, id: ev.pointerId };
+  svg.setPointerCapture?.(ev.pointerId);
+  svg.classList.add("dragging", "spin");
+  hoverId = null; applyFocus(); hideTip();
 });
-const endDrag = () => {
-  if (!drag) return;
-  drag.fixed = false; drag = null;
-  svg.classList.remove("dragging");
-  temp = Math.max(temp, 5); kick();
+svg.addEventListener("pointermove", ev => {
+  if (!orbit) return;
+  const dx = ev.clientX - orbit.x, dy = ev.clientY - orbit.y;
+  orbit.x = ev.clientX; orbit.y = ev.clientY;
+  yaw += dx * 0.0065;
+  pitch = clamp(pitch + dy * 0.0065, -1.35, 1.35);   /* stop short of the poles */
+  schedule();
+});
+const endOrbit = (ev) => {
+  if (!orbit) return;
+  svg.releasePointerCapture?.(ev?.pointerId ?? orbit.id);
+  orbit = null;
+  svg.classList.remove("dragging", "spin");
 };
-svg.addEventListener("pointerup", endDrag);
-svg.addEventListener("pointercancel", endDrag);
-window.addEventListener("blur", endDrag);
+svg.addEventListener("pointerup", endOrbit);
+svg.addEventListener("pointercancel", endOrbit);
+window.addEventListener("blur", endOrbit);
+
+svg.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  zoom = clamp(zoom * Math.exp(-ev.deltaY * 0.0015), 0.55, 3.2);
+  hideTip();
+  schedule();
+}, { passive: false });
+
+$("reset").onclick = () => {
+  yaw = VIEW0.yaw; pitch = VIEW0.pitch; zoom = VIEW0.zoom;
+  hoverId = null; applyFocus(); hideTip(); render();
+};
+
 document.addEventListener("scroll", hideTip, {passive:true});
 
 /* ── load ────────────────────────────────────────────────── */
 function relayout(){
-  build(); paint();
-  temp = VW * 0.09;
-  for (let i = 0; i < 90; i++) step();   /* settle off-screen so it opens readable */
-  place(); kick();
+  build(); layout(); paint();
 }
 
 async function load(){

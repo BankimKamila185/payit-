@@ -580,6 +580,47 @@
       color: var(--on-navy-muted);
     }
 
+    /* ───────────────────────── live payment feed ───────────────────────── */
+    /* Denser than a case card — this list is read at a glance, not worked on. */
+    .pay {
+      padding: 16px 22px;
+      margin-bottom: 10px;
+      animation: none;            /* the queue's staggered rise would re-fire on every poll */
+    }
+    .pay .avatar { width: 34px; height: 34px; border-radius: 11px; font-size: 14px; }
+    .pay .vpa { font-size: 16.5px; }
+    .pay .money { font-size: 20px; }
+    .pay .meta { font-size: 13px; }
+    .pay .sum {
+      font-size: 14.5px;
+      line-height: 1.5;
+      font-weight: 500;
+      color: var(--muted);
+      margin: 11px 0 0;
+    }
+    .pay .sum b { color: var(--ink); font-weight: 700; }
+    .pay .score {
+      font-variant-numeric: tabular-nums;
+      color: var(--faint);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    /* a payment that just landed lifts in once, then settles — so the desk
+       can see new money arrive without watching the whole list redraw */
+    .pay.new { animation: land .45s var(--ease) both; }
+    @keyframes land {
+      from { opacity: 0; transform: translateY(-9px); box-shadow: 0 0 0 3px var(--cream); }
+      to   { opacity: 1; transform: translateY(0);    box-shadow: var(--sh-1); }
+    }
+
+    .feed-live {
+      display: inline-flex; align-items: center; gap: 7px;
+      font-size: 13px; font-weight: 600;
+      color: var(--on-navy-muted);
+      margin-left: auto;
+      font-variant-numeric: tabular-nums;
+    }
+
     /* ───────────────────────── footnote ───────────────────────── */
     .foot {
       margin-top: 72px;
@@ -662,6 +703,16 @@
       <div class="l">Decided</div>
     </div>
   </div>
+
+  <section>
+    <div class="section-head">
+      <h2>Payments coming through</h2>
+      <span class="count" id="cPay">0</span>
+      <span class="feed-live"><span class="dot live"></span><span id="payWhen">connecting</span></span>
+    </div>
+    <p class="section-sub">Every payment the engine has scored, newest first, with why it was let through or stopped. New ones land here as they happen.</p>
+    <div id="payments"></div>
+  </section>
 
   <section>
     <div class="section-head">
@@ -863,13 +914,180 @@ async function load(){
       </div>`; }).join("");
 }
 
+/* ───────────────── live payments ─────────────────
+   This feed runs on its own poll and its own container. The queue below
+   re-renders wholesale every 15s, and riding on that would wipe a half-typed
+   police reference — and make new payments wait up to 15s to appear. */
+const PAY_EVERY = 2500;      // ms between polls; a payment shows up within one tick
+const PAY_KEEP  = 40;        // rows held on screen
+const payEls = new Map();    // txn id → its row, so a poll only inserts what's new
+let payFirst = true, payLast = 0;
+
+const esc = (s) => String(s==null?"":s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* The server stores naive local time and its container runs UTC, so a bare
+   stamp has to be read as UTC or every payment ages by the viewer's offset. */
+function parseTs(iso){
+  const s = String(iso||"");
+  const t = Date.parse(/[Z+]|-\d\d:\d\d$/.test(s) ? s : s + "Z");
+  return isFinite(t) ? t : NaN;
+}
+function ago(ms){
+  if (!isFinite(ms)) return "";
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if (s < 45)    return "just now";
+  if (s < 5400)  return Math.max(1, Math.round(s/60)) + " min ago";
+  if (s < 86400) return Math.round(s/3600) + "h ago";
+  return Math.round(s/86400) + "d ago";
+}
+
+/* The engine emits both a human line and the raw feature name for the same
+   signal ("Receiver account only 3 days old" and "receiver account age (new
+   account)"). Collapse them to one, keeping whichever wording is specific. */
+const SIGNALS = [
+  { k:"blacklist", w:100, re:/blacklist/i,                             say:"the receiver is on the fraud blacklist" },
+  /* terse: the raw form spells out the whole VPA path — too long for a
+     one-liner, and the chain is already drawn on the Network page */
+  { k:"mule",      w:96,  re:/mule chain/i, terse:true,                 say:"the money is moving through a mule chain" },
+  { k:"forward",   w:88,  re:/forwarding money quickly|mule pattern/i, say:"the receiver passes money straight on" },
+  { k:"fanin",     w:80,  re:/fan-in|many senders|\d+ senders/i,       say:"many different people are paying this receiver" },
+  { k:"amount",    w:74,  re:/amount is .*higher|amount vs/i,          say:"the amount is far above this sender's normal" },
+  { k:"fanout",    w:66,  re:/fan-out|paying many people/i,            say:"the sender is paying many people at once" },
+  { k:"rxage",     w:58,  re:/receiver account( only)? \d+ days old|receiver account age/i, say:"the receiver's account is brand new" },
+  { k:"txage",     w:52,  re:/sender account is only \d+ days old|sender account age/i,     say:"the sender's account is brand new" },
+  { k:"device",    w:46,  re:/device/i,                                say:"a new or unrecognised device" },
+  { k:"kyc",       w:40,  re:/kyc/i,                                   say:"the receiver has only low KYC" },
+  { k:"payee",     w:34,  re:/first-time payee/i,                      say:"first time paying this person" },
+  { k:"night",     w:26,  re:/night-time|transaction hour/i,           say:"an unusual hour for this sender" },
+  { k:"channel",   w:18,  re:/payment channel/i,                       say:"a manual payment channel" },
+];
+
+function signalsOf(reasons){
+  const best = new Map();
+  for (const raw of (reasons||[])) {
+    if (!raw) continue;
+    const s = SIGNALS.find(x => x.re.test(raw));
+    const key = s ? s.k : "raw:" + String(raw).toLowerCase();
+    /* prefer the wording carrying a number — "only 3 days old" says more than
+       "receiver account age (new account)", which is just the feature name */
+    const rank = /\d/.test(raw) ? 2 : 1;
+    const prev = best.get(key);
+    if (!prev || rank > prev.rank)
+      best.set(key, { raw, rank, w: s ? s.w : 30, say: s && s.say, terse: s && s.terse });
+  }
+  return [...best.values()]
+    .sort((a,b) => b.w - a.w)
+    .map(v => {
+      const t = (v.say && (v.terse || !/\d/.test(v.raw))) ? v.say : String(v.raw);
+      return t.charAt(0).toLowerCase() + t.slice(1);
+    });
+}
+
+/* one sentence a reviewer can act on without opening anything */
+function summarise(t){
+  const top = signalsOf(t.reasons).slice(0, 3).map(esc);
+  const list = top.length ? top.join(", ") : "";
+  const Cap  = list.charAt(0).toUpperCase() + list.slice(1);
+  if (t.label === "BLOCK")
+    return `<b>Stopped.</b> ${list ? Cap + "." : "It scored past the block line."}`;
+  if (t.label === "REVIEW")
+    return `<b>Held for a check.</b> ${list ? Cap + "." : "It scored into the review band."}`;
+  return list
+    ? `<b>Let through.</b> ${Cap} — noted, but not enough to hold the money.`
+    : `<b>Let through.</b> Nothing on this payment tripped a rule.`;
+}
+
+function payHtml(t, when){
+  const lab  = t.label === "BLOCK" || t.label === "REVIEW" ? t.label : "SAFE";
+  const chip = lab === "BLOCK"  ? ["c-red","Blocked"]
+             : lab === "REVIEW" ? ["c-amber","Needed a check"]
+             :                    ["c-green","Let through"];
+  const av   = lab === "BLOCK"  ? "av-red" : lab === "REVIEW" ? "av-blue" : "av-green";
+  const odd  = t.status && t.status !== "success" ? ` · ${esc(t.status)}` : "";
+  return `
+    <div class="top">
+      <div class="avatar ${av}">${initials(t.sender)}</div>
+      <div>
+        <span class="vpa">${esc(handle(t.sender))} <span class="at">→</span> ${esc(handle(t.receiver))}</span>
+        <div class="meta"><span class="when">${ago(when)}</span>
+          <span class="score">· score ${t.score==null?"–":t.score}/100</span>${odd}</div>
+      </div>
+      <div class="spacer"></div>
+      <span class="money">${money(t.amount)}</span>
+      <span class="chip ${chip[0]}">${chip[1]}</span>
+    </div>
+    <p class="sum">${summarise(t)}</p>`;
+}
+
+function renderPayments(rows){
+  const box = $("payments");
+  if (!rows.length && !payEls.size) {
+    box.innerHTML = emptyState(ICON_WALLET, "No scored payments yet.");
+    $("cPay").textContent = 0;
+    return;
+  }
+  if (box.querySelector(".empty")) box.innerHTML = "";
+
+  /* the feed arrives newest-first; insert oldest-first so the newest ends on top */
+  const fresh = rows.filter(t => !payEls.has(t.id)).sort((a,b) => a.id - b.id);
+  for (const t of fresh) {
+    /* A row seen arriving is, by definition, seconds old — trust the client
+       clock for it rather than the server's, so "just now" is always right. */
+    const when = payFirst ? parseTs(t.created_at) : Date.now();
+    const el = document.createElement("div");
+    el.className = "card pay" + (payFirst ? "" : " new");
+    el.dataset.id = t.id;
+    el.dataset.when = when;
+    el.innerHTML = payHtml(t, when);
+    box.prepend(el);
+    payEls.set(t.id, el);
+    if (!payFirst) setTimeout(() => el.classList.remove("new"), 600);
+  }
+
+  while (box.children.length > PAY_KEEP) {
+    const last = box.lastElementChild;
+    payEls.delete(Number(last.dataset.id));
+    last.remove();
+  }
+
+  /* anything the engine did not clear may open a case — pull the queue now
+     instead of leaving it up to fifteen seconds behind the payment */
+  if (!payFirst && fresh.some(t => t.label && t.label !== "SAFE")) load();
+
+  payFirst = false;
+  payLast = Date.now();
+  $("cPay").textContent = box.children.length;
+  touchAges();
+}
+
+/* keep the relative labels honest between polls */
+function touchAges(){
+  for (const el of $("payments").children) {
+    const w = el.querySelector(".when");
+    if (w) w.textContent = ago(Number(el.dataset.when));
+  }
+  if (payLast) $("payWhen").textContent = "updated " + ago(payLast);
+}
+
+async function loadPayments(){
+  if (document.hidden) return;                 // don't poll a tab nobody is watching
+  const r = await jget("/analyzer/feed?limit=" + PAY_KEEP);
+  if (!r.ok || !Array.isArray(r.data)) return;
+  renderPayments(r.data);
+}
+
+setInterval(loadPayments, PAY_EVERY);
+setInterval(touchAges, 10000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadPayments(); });
+loadPayments();
+
 /* micro-interaction: hairline appears under the bar once you scroll */
 const topbar = $("topbar");
 const onScroll = () => topbar.classList.toggle("stuck", window.scrollY > 4);
 window.addEventListener("scroll", onScroll, {passive:true});
 onScroll();
 
-$("refresh").onclick=load; load(); setInterval(load,15000);
+$("refresh").onclick=()=>{ load(); loadPayments(); }; load(); setInterval(load,15000);
 </script>
 </body>
 </html>

@@ -880,7 +880,7 @@ async function load(){
           <div class="spacer"></div>
           <span class="money">${money(l.amount)}</span>
         </div>
-        <p class="why">Held for the victim. Add a police reference to send it back.</p>
+        <p class="why">${l.why ? l.why : "Money held for the victim."} <b>Add a police reference (1930) to send it back.</b></p>
         <div class="actions">
           <input id="ref${i}" placeholder="1930 / CFCFRMS reference">
           <button class="primary" data-tx="${l.transaction_id}" data-i="${i}" data-ok="1">Send refund</button>

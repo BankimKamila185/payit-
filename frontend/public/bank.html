@@ -1,103 +1,699 @@
 <!doctype html>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Beneficiary Bank — Fraud Desk</title>
-<style>
-  /* Deliberately NOT the consumer app's look. This is an internal bank
-     operator console: institutional, dense, no marketing gloss. */
-  :root{
-    --bg:#0f141c; --panel:#151c27; --line:#26303f; --ink:#e8edf5;
-    --muted:#8b98ab; --blue:#4a9eff; --amber:#f0a52e; --red:#ff5f6d; --green:#3ecf8e;
-  }
-  *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);
-       font:14px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
-  header{background:linear-gradient(180deg,#182231,#131a24);border-bottom:1px solid var(--line);
-         padding:16px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-  .crest{width:38px;height:38px;border-radius:8px;background:var(--blue);color:#06101f;
-         display:flex;align-items:center;justify-content:center;font-weight:800;font-size:17px}
-  h1{font-size:17px;margin:0;letter-spacing:.2px}
-  .sub{font-size:11.5px;color:var(--muted);margin-top:2px}
-  .spacer{flex:1}
-  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:6px}
-  .status{font-size:11.5px;color:var(--muted);border:1px solid var(--line);
-          padding:6px 10px;border-radius:20px;background:#111823}
-  main{max-width:1080px;margin:0 auto;padding:20px 22px 60px}
-  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:22px}
-  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-  .kpi .n{font-size:26px;font-weight:700;line-height:1.1}
-  .kpi .l{font-size:10.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin-top:4px}
-  h2{font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);
-     margin:26px 0 10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
-  .case{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--amber);
-        border-radius:8px;padding:14px 16px;margin-bottom:10px}
-  .case.done{border-left-color:var(--muted);opacity:.85}
-  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-  .vpa{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;font-weight:600}
-  .tag{font-size:10px;font-weight:700;letter-spacing:.5px;padding:3px 8px;border-radius:5px}
-  .t-amber{background:rgba(240,165,46,.13);color:var(--amber)}
-  .t-red{background:rgba(255,95,109,.13);color:var(--red)}
-  .t-green{background:rgba(62,207,142,.13);color:var(--green)}
-  .t-blue{background:rgba(74,158,255,.13);color:var(--blue)}
-  .reason{font-size:12px;color:var(--muted);margin-top:7px}
-  .ev{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:11px}
-  .ev div{background:#111823;border:1px solid var(--line);border-radius:6px;padding:8px 10px}
-  .ev .k{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
-  .ev .v{font-size:14px;font-weight:600;margin-top:2px}
-  button{font:inherit;cursor:pointer;border-radius:7px;border:1px solid var(--line);
-         background:#1b2432;color:var(--ink);padding:8px 14px}
-  button:hover{background:#212c3d}
-  button.primary{background:var(--blue);color:#06101f;border-color:transparent;font-weight:700}
-  button:disabled{opacity:.55;cursor:default}
-  .actions{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-  .verdict{font-size:12px;margin-top:10px;padding:10px 12px;border-radius:7px;line-height:1.5}
-  .v-ok{background:rgba(62,207,142,.08);border:1px solid rgba(62,207,142,.25)}
-  .v-no{background:rgba(255,95,109,.08);border:1px solid rgba(255,95,109,.25)}
-  .empty{color:var(--muted);font-size:13px;padding:16px;text-align:center;
-         border:1px dashed var(--line);border-radius:8px}
-  .note{margin-top:30px;background:#111823;border:1px solid var(--line);border-left:3px solid var(--blue);
-        border-radius:8px;padding:14px 16px;font-size:12px;color:var(--muted);line-height:1.65}
-  code{background:#0c121b;padding:1px 5px;border-radius:4px;font-size:11.5px}
-</style>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Fraud Desk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      /* ── palette ── */
+      --navy:        #232838;  /* page */
+      --navy-deep:   #1A1E2B;
+      --navy-soft:   #2E3446;
+      --tan:         #B89B7B;  /* containers */
+      --tan-lift:    #C2A88C;
+      --tan-inset:   #A88C6C;
+      --cream:       #E8D9BC;
+      --slate:       #464F67;
+      --mist:        #8F9AA2;
 
-<header>
-  <div class="crest">🏦</div>
-  <div>
-    <h1>Beneficiary Bank — Fraud Desk</h1>
-    <div class="sub">Adjudication console · requests received from the PSP fraud engine</div>
+      /* ── surfaces ── */
+      --bg:          var(--navy);
+      --surface:     var(--tan);
+      --surface-2:   rgba(20,23,31,.07);
+      --border:      rgba(20,23,31,.10);
+      --border-soft: rgba(20,23,31,.07);
+      --rule:        rgba(255,255,255,.09);
+
+      /* ── text on tan ── */
+      --ink:         #14171F;
+      --muted:       #3D3830;
+      --faint:       #5C5445;
+
+      /* ── text on navy ── */
+      --on-navy:       #E7E3DC;
+      --on-navy-muted: var(--mist);
+
+      /* ── semantic (tuned for tan) ── */
+      --red:         #8C3630;
+      --red-soft:    rgba(140,54,48,.16);
+      --red-ink:     #5E211C;
+      --red-solid:   #7A2D28;
+
+      --green:       #4F6B52;
+      --green-soft:  rgba(79,107,82,.18);
+      --green-ink:   #2C4430;
+
+      --amber-soft:  rgba(122,97,52,.18);
+      --amber-ink:   #5D4820;
+
+      --slate-soft:  rgba(70,79,103,.16);
+      --slate-ink:   #2E3646;
+
+      --success:     #7FB98A;
+
+      /* ── elevation (on navy) ── */
+      --sh-1: 0 1px 2px rgba(0,0,0,.22);
+      --sh-2: 0 3px 8px -2px rgba(0,0,0,.28), 0 8px 22px -8px rgba(0,0,0,.32);
+      --sh-3: 0 6px 14px -4px rgba(0,0,0,.30), 0 20px 44px -14px rgba(0,0,0,.45);
+
+      --ease: cubic-bezier(.32,.72,0,1);
+      --font: 'Urbanist', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--on-navy);
+      font-family: var(--font);
+      font-size: 16px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      letter-spacing: -0.011em;
+    }
+
+    ::selection { background: var(--cream); color: var(--ink); }
+
+    /* ───────────────────────── top bar ───────────────────────── */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 32px;
+      background: rgba(35,40,56,.72);
+      backdrop-filter: saturate(160%) blur(20px);
+      -webkit-backdrop-filter: saturate(160%) blur(20px);
+      border-bottom: 1px solid transparent;
+      transition: border-color .2s var(--ease), background .2s var(--ease);
+    }
+    header.stuck {
+      border-bottom-color: var(--rule);
+      background: rgba(26,30,43,.82);
+    }
+
+    .mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      background: var(--tan);
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+      flex: none;
+      box-shadow: var(--sh-1);
+    }
+
+    .wordmark {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--on-navy);
+    }
+
+    .spacer { flex: 1; }
+
+    /* nav */
+    nav { display: flex; gap: 4px; margin-left: 8px; }
+    nav a {
+      font-size: 15px; font-weight: 600; text-decoration: none;
+      color: var(--on-navy-muted);
+      padding: 7px 16px; border-radius: 999px;
+      transition: background .16s var(--ease), color .16s var(--ease);
+    }
+    nav a:hover { background: rgba(255,255,255,.07); color: var(--on-navy); }
+    nav a.active { background: var(--tan); color: var(--ink); }
+
+    /* live status */
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--on-navy-muted);
+      background: rgba(255,255,255,.05);
+      border: 1px solid var(--rule);
+      padding: 8px 16px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--mist);
+      flex: none;
+    }
+    .dot.live {
+      background: var(--success);
+      animation: pulse 2.4s var(--ease) infinite;
+    }
+    .dot.down { background: #C9645C; }
+    @keyframes pulse {
+      0%   { box-shadow: 0 0 0 0 rgba(127,185,138,.45); }
+      70%  { box-shadow: 0 0 0 7px rgba(127,185,138,0); }
+      100% { box-shadow: 0 0 0 0 rgba(127,185,138,0); }
+    }
+
+    /* ───────────────────────── buttons ───────────────────────── */
+    button {
+      font-family: var(--font);
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.011em;
+      cursor: pointer;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,.24);
+      color: var(--ink);
+      padding: 10px 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform .16s var(--ease), box-shadow .16s var(--ease),
+                  background .16s var(--ease), border-color .16s var(--ease), opacity .16s var(--ease);
+    }
+    button:hover  { transform: translateY(-1px); background: rgba(255,255,255,.38); box-shadow: var(--sh-2); }
+    button:active { transform: translateY(0); box-shadow: none; }
+    button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+    /* header buttons sit on navy */
+    header button {
+      background: rgba(255,255,255,.06);
+      border-color: var(--rule);
+      color: var(--on-navy);
+    }
+    header button:hover { background: rgba(255,255,255,.13); }
+
+    button.primary {
+      background: var(--navy);
+      color: var(--cream);
+      border-color: transparent;
+    }
+    button.primary:hover { background: var(--navy-deep); color: #fff; }
+
+    button.good {
+      background: var(--green);
+      color: #EAF1EB;
+      border-color: transparent;
+    }
+    button.good:hover { background: #435C46; }
+
+    button.danger {
+      background: var(--red-solid);
+      color: #F2DEDB;
+      border-color: transparent;
+    }
+    button.danger:hover { background: #66241F; }
+
+    button.ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--muted);
+      padding: 8px 14px;
+    }
+    button.ghost:hover {
+      background: var(--surface-2);
+      color: var(--ink);
+      transform: none;
+      box-shadow: none;
+    }
+
+    button:disabled {
+      opacity: .45;
+      cursor: default;
+      transform: none !important;
+      box-shadow: none !important;
+    }
+
+    #refresh svg { transition: transform .5s var(--ease); }
+    #refresh.busy svg { animation: spin .9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ───────────────────────── layout ───────────────────────── */
+    main {
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 48px 32px 140px;
+    }
+
+    .page-title {
+      font-size: 44px;
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      margin: 0 0 10px;
+      color: var(--tan);
+    }
+    .page-sub {
+      font-size: 17px;
+      color: var(--on-navy-muted);
+      font-weight: 500;
+      margin: 0 0 44px;
+      max-width: 46ch;
+    }
+
+    /* ───────────────────────── stat cards ───────────────────────── */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+      margin-bottom: 24px;
+    }
+
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 20px;
+      padding: 24px;
+      color: var(--ink);
+      box-shadow: var(--sh-1);
+      transition: transform .18s var(--ease), box-shadow .18s var(--ease), background .18s var(--ease);
+    }
+    .stat:hover {
+      transform: translateY(-3px);
+      background: var(--tan-lift);
+      box-shadow: var(--sh-3);
+    }
+
+    .stat .swatch {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 22px;
+    }
+    .stat-waiting .swatch { background: var(--navy);  color: var(--cream); }
+    .stat-refund  .swatch { background: var(--slate); color: #DCE1EC; }
+    .stat-decided .swatch { background: var(--green); color: #E6EFE7; }
+
+    .stat .n {
+      font-size: 46px;
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+    .stat .l {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+
+    /* ───────────────────────── sections ───────────────────────── */
+    section { margin-top: 56px; }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 4px;
+    }
+    .section-head h2 {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.028em;
+      margin: 0;
+      color: var(--on-navy);
+    }
+    .count {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--on-navy-muted);
+      background: rgba(255,255,255,.07);
+      border-radius: 999px;
+      padding: 2px 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    .section-sub {
+      font-size: 15px;
+      color: var(--on-navy-muted);
+      font-weight: 500;
+      margin: 0 0 20px;
+      opacity: .82;
+    }
+
+    /* ───────────────────────── case cards ───────────────────────── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: 20px;
+      padding: 24px;
+      margin-bottom: 14px;
+      color: var(--ink);
+      box-shadow: var(--sh-1);
+      transition: transform .18s var(--ease), box-shadow .18s var(--ease), background .18s var(--ease);
+      animation: rise .34s var(--ease) both;
+      animation-delay: calc(var(--i, 0) * 45ms);
+    }
+    .card:hover {
+      transform: translateY(-3px);
+      background: var(--tan-lift);
+      box-shadow: var(--sh-3);
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .card.done { padding: 18px 24px; }
+
+    .top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      font-size: 16px;
+      font-weight: 700;
+      flex: none;
+      background: var(--surface-2);
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .av-red   { background: var(--red-solid); color: #F0DCD9; }
+    .av-blue  { background: var(--slate);     color: #DCE1EC; }
+    .av-green { background: var(--green);     color: #E6EFE7; }
+
+    .vpa {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.022em;
+      color: var(--ink);
+    }
+    .vpa .at { color: var(--faint); font-weight: 600; }
+    .meta {
+      font-size: 14px;
+      color: var(--faint);
+      font-weight: 500;
+      margin-top: 1px;
+    }
+
+    /* soft status pills */
+    .chip {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 13px;
+      border-radius: 999px;
+      white-space: nowrap;
+      letter-spacing: -0.008em;
+    }
+    .c-red   { background: var(--red-soft);   color: var(--red-ink); }
+    .c-amber { background: var(--amber-soft); color: var(--amber-ink); }
+    .c-blue  { background: var(--slate-soft); color: var(--slate-ink); }
+    .c-green { background: var(--green-soft); color: var(--green-ink); }
+    .c-quiet { background: var(--surface-2);  color: var(--muted); }
+
+    .why {
+      font-size: 16px;
+      color: var(--muted);
+      font-weight: 500;
+      line-height: 1.55;
+      margin: 18px 0 0;
+    }
+    .why b {
+      color: var(--ink);
+      background: var(--cream);
+      padding: 1px 7px;
+      border-radius: 7px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .money {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.035em;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+
+    .actions {
+      margin-top: 22px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    input {
+      font-family: var(--font);
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--ink);
+      background: rgba(255,255,255,.28);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 11px 20px;
+      flex: 1;
+      min-width: 240px;
+      transition: background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease);
+    }
+    input::placeholder { color: var(--faint); }
+    input:focus {
+      outline: none;
+      background: rgba(255,255,255,.5);
+      border-color: rgba(20,23,31,.28);
+      box-shadow: 0 0 0 4px rgba(20,23,31,.08);
+    }
+
+    /* ───────────────────────── evidence drawer ───────────────────────── */
+    .toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 16px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--muted);
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      user-select: none;
+      transition: color .16s var(--ease);
+    }
+    .toggle:hover {
+      color: var(--ink);
+      background: none;
+      transform: none;
+      box-shadow: none;
+    }
+    .toggle svg { transition: transform .2s var(--ease); }
+    .toggle.open svg { transform: rotate(180deg); }
+
+    .ev {
+      display: none;
+      margin-top: 16px;
+      background: var(--surface-2);
+      border-radius: 16px;
+      padding: 20px 22px;
+    }
+    .ev.open {
+      display: block;
+      animation: rise .22s var(--ease) both;
+    }
+
+    .ev .h {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--faint);
+      margin: 0 0 10px;
+    }
+    .ev .h + .h { margin-top: 22px; }
+
+    .hop, .acc {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 15px;
+      color: var(--muted);
+      font-weight: 500;
+      padding: 9px 0;
+      border-bottom: 1px solid rgba(20,23,31,.09);
+    }
+    .hop:last-child, .acc:last-child { border-bottom: none; padding-bottom: 0; }
+    .hop b, .acc b { color: var(--ink); font-weight: 700; }
+    .hop .arrow { color: var(--faint); }
+    .acc .sep { color: rgba(20,23,31,.28); }
+
+    /* ───────────────────────── verdict ───────────────────────── */
+    .verdict {
+      margin-top: 18px;
+      padding: 16px 20px;
+      border-radius: 16px;
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1.5;
+      animation: rise .24s var(--ease) both;
+    }
+    .verdict b { font-weight: 700; }
+    .v-ok { background: var(--green-soft); color: var(--green-ink); }
+    .v-no { background: var(--red-soft);   color: var(--red-ink); }
+
+    /* ───────────────────────── empty state ───────────────────────── */
+    .empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 52px 24px;
+      border-radius: 20px;
+      background: rgba(255,255,255,.04);
+      border: 1px dashed var(--rule);
+      color: var(--on-navy-muted);
+      font-size: 15px;
+      font-weight: 500;
+      text-align: center;
+    }
+    .empty .ring {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(255,255,255,.07);
+      display: grid;
+      place-items: center;
+      color: var(--on-navy-muted);
+    }
+
+    /* ───────────────────────── footnote ───────────────────────── */
+    .foot {
+      margin-top: 72px;
+      padding-top: 28px;
+      border-top: 1px solid var(--rule);
+      font-size: 15px;
+      color: var(--on-navy-muted);
+      font-weight: 500;
+      line-height: 1.65;
+      max-width: 62ch;
+      opacity: .85;
+    }
+    .foot b { color: var(--tan); font-weight: 700; }
+
+    /* ───────────────────────── responsive ───────────────────────── */
+    @media (max-width: 760px) {
+      header { padding: 14px 20px; }
+      main { padding: 32px 20px 100px; }
+      .page-title { font-size: 34px; }
+      .stats { grid-template-columns: 1fr; gap: 14px; }
+      .stat { padding: 20px; }
+      .stat .swatch { margin-bottom: 16px; }
+      .stat .n { font-size: 38px; }
+      .card { padding: 20px; border-radius: 18px; }
+      .actions button, .actions input { width: 100%; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<header id="topbar">
+  <div class="mark">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
   </div>
+  <div class="wordmark">Fraud Desk</div>
+  <nav>
+    <a href="index.html" class="active" aria-current="page">Queue</a>
+    <a href="graph.html">Insights</a>
+  </nav>
   <div class="spacer"></div>
-  <span class="status" id="status"><span class="dot" style="background:#8b98ab"></span>connecting…</span>
-  <button id="refresh">Refresh</button>
+  <span class="status" id="status"><span class="dot"></span>Connecting</span>
+  <button id="refresh" aria-label="Refresh">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+    Refresh
+  </button>
 </header>
 
 <main>
-  <div class="kpis">
-    <div class="kpi"><div class="n" id="kPend" style="color:var(--amber)">–</div><div class="l">Awaiting review</div></div>
-    <div class="kpi"><div class="n" id="kLien" style="color:var(--blue)">–</div><div class="l">Reversals held</div></div>
-    <div class="kpi"><div class="n" id="kRuled">–</div><div class="l">Rulings issued</div></div>
+  <h1 class="page-title">Today's queue</h1>
+  <p class="page-sub">Cases the app flagged and sent over. The bank has the final word.</p>
+
+  <div class="stats">
+    <div class="stat stat-waiting">
+      <div class="swatch">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+      </div>
+      <div class="n" id="kPend">–</div>
+      <div class="l">Accounts waiting</div>
+    </div>
+    <div class="stat stat-refund">
+      <div class="swatch">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+      </div>
+      <div class="n" id="kLien">–</div>
+      <div class="l">Refunds pending</div>
+    </div>
+    <div class="stat stat-decided">
+      <div class="swatch">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <div class="n" id="kRuled">–</div>
+      <div class="l">Decided</div>
+    </div>
   </div>
 
-  <h2>Inbound — account blocks awaiting the bank's decision</h2>
-  <div id="pending"></div>
+  <section>
+    <div class="section-head">
+      <h2>Accounts waiting</h2>
+      <span class="count" id="cAcc">0</span>
+    </div>
+    <p class="section-sub">Flagged for review. Block them, or mark them safe.</p>
+    <div id="accounts"></div>
+  </section>
 
-  <h2>Held — reversal requests without a law-enforcement reference</h2>
-  <div id="liens"></div>
+  <section>
+    <div class="section-head">
+      <h2>Refunds pending</h2>
+      <span class="count" id="cRev">0</span>
+    </div>
+    <p class="section-sub">Money held for a victim. Needs a police reference to release.</p>
+    <div id="reversals"></div>
+  </section>
 
-  <h2>Issued rulings</h2>
-  <div id="ruled"></div>
+  <section>
+    <div class="section-head">
+      <h2>Recent decisions</h2>
+      <span class="count" id="cDec">0</span>
+    </div>
+    <p class="section-sub">What this desk has already ruled on.</p>
+    <div id="decisions"></div>
+  </section>
 
-  <div class="note">
-    <b>Why this console exists.</b> The payment app and its fraud engine have no authority over an
-    account at this bank — they can only <b>request</b>. When the engine is confident, it places a
-    <b>provisional</b> block and files the case here. This desk rules on the bank's <i>own</i>
-    evidence (recent fan-in, account age, independent customer reports) and will
-    <b>CLEAR &amp; unblock</b> an account the engine got wrong. The engine's own report is not
-    counted as evidence — a block cannot justify itself.<br><br>
-    Reversals follow the same principle (ISO 20022 <code>camt.056</code> request →
-    <code>camt.029</code> resolution): a reversal needs a law-enforcement reference
-    (India: 1930 / CFCFRMS), otherwise the bank can only hold a lien — reject code
-    <code>RQDA</code>. Funds already moved on → <code>AM04</code>.
+  <div class="foot">
+    The app can only <b>ask</b> — it has no authority over an account at this bank.
+    This desk rules on the bank's own evidence, and <b>unblocks</b> anything the engine got wrong.
+    Sending a refund needs a police reference (1930 / CFCFRMS). Without one, the money stays on hold.
   </div>
 </main>
 
@@ -107,193 +703,169 @@ const API = (()=>{
   return 'https://payit-ru7o.onrender.com';
 })();
 const $ = (id) => document.getElementById(id);
-
+const money = (n) => "₹" + Number(n||0).toLocaleString("en-IN");
 async function jget(p){ const r = await fetch(API+p); return {ok:r.ok, data: await r.json().catch(()=>({}))}; }
 async function jpost(p,b){ const r = await fetch(API+p,{method:"POST",headers:{"Content-Type":"application/json"},
                           body:JSON.stringify(b)}); return {ok:r.ok, data: await r.json().catch(()=>({}))}; }
-const money = (n) => "₹" + Number(n||0).toLocaleString("en-IN");
-const when  = (s) => { try { return new Date(s).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"}); } catch { return s||""; } };
+const setStatus = (ok,m) => $("status").innerHTML =
+  `<span class="dot ${ok?"live":"down"}"></span>${m}`;
 
-/* The engine files a structured case, not an assertion. Render it so the reviewer
-   can check the claim instead of taking "ML flagged it" on trust: every hop with the
-   gap to the next (layering = value preserved while moving fast), and each account's
-   attributes the bank can verify against its own records. */
-function evidenceHtml(ev){
+// presentation helpers
+const handle = (vpa) => String(vpa||"").split("@")[0];
+const initials = (vpa) => handle(vpa).replace(/[^a-z0-9]/gi,"").slice(0,2) || "?";
+const vpaHtml = (vpa) => {
+  const [h, d] = String(vpa||"").split("@");
+  return `<span class="vpa">${h}${d?`<span class="at">@${d}</span>`:""}</span>`;
+};
+
+// one-line "why" from the evidence, so the reviewer sees the point without opening anything
+function whyLine(ev, vpa){
+  const a = (ev?.accounts||[]).find(x=>x.vpa===vpa);
+  if(!a) return ev?.path ? "In a mule chain: " + ev.path.map(v=>handle(v)).join(" → ") : "";
+  const bits = [];
+  if(a.age_days < 10) bits.push(`only <b>${a.age_days} days old</b>`);
+  if(a.fan_in_24h >= 5) bits.push(`took money from <b>${a.fan_in_24h} people</b> in a day`);
+  if(a.forwarded_pct >= 70) bits.push(`passed on <b>${a.forwarded_pct}%</b> of it`);
+  if(!bits.length && a.kyc) bits.push(`KYC ${a.kyc}`);
+  return bits.join(", ");
+}
+
+function evidenceBox(ev, idx){
   if(!ev) return "";
-  const hops = (ev.hops || []).map(h => {
-    const gap = h.seconds_after_previous != null
-      ? `<span class="tag t-amber" style="margin-left:6px">+${h.seconds_after_previous}s</span>` : "";
-    return `<div style="font-family:ui-monospace,Menlo,monospace;font-size:12px;padding:5px 0;
-              border-bottom:1px solid var(--line)">
-        <b>${money(h.amount)}</b> &nbsp;${h.from} <span style="color:var(--blue)">→</span> ${h.to}${gap}
-        <span style="color:var(--muted)"> · txn #${h.transaction_id ?? "—"}</span></div>`;
+  const hops = (ev.hops||[]).map(h=>{
+    const g = h.seconds_after_previous!=null ? `<span class="chip c-amber">+${h.seconds_after_previous}s</span>` : "";
+    return `<div class="hop"><b>${money(h.amount)}</b> ${handle(h.from)}
+      <span class="arrow">→</span> ${handle(h.to)}${g}</div>`;
   }).join("");
-  const last = (ev.path || [])[(ev.path || []).length - 1];
-  const accs = (ev.accounts || []).map((a, i) => {
-    const isVictim = i === 0, isEnd = a.vpa === last;
-    const role = isVictim ? '<span class="tag t-blue">VICTIM</span>'
-               : isEnd ? '<span class="tag t-red">MONEY LANDED HERE</span>'
-               : '<span class="tag t-amber">PASS-THROUGH</span>';
-    // Forwarding ~everything it receives is the behaviour that separates a mule
-    // from someone who simply got paid, so it is shown for every account.
-    const fw = a.forwarded_pct >= 70
-      ? `<b style="color:var(--red)">${a.forwarded_pct}% forwarded on</b>`
-      : `${a.forwarded_pct}% forwarded on`;
-    const acts = (a.recent_activity || []).map(x =>
-      `<div style="font-family:ui-monospace,Menlo,monospace;font-size:10.5px;color:var(--muted);padding-left:10px">
-         ${money(x.amount)} &nbsp;${x.from.split("@")[0]} → ${x.to.split("@")[0]}</div>`).join("");
-    return `
-      <div style="padding:8px 0;border-bottom:1px solid var(--line)">
-        <div class="row" style="gap:8px">
-          <span style="font-family:ui-monospace,Menlo,monospace;font-size:12px">${a.vpa}</span>${role}
-          <span style="color:var(--muted);font-size:11px">${a.name || ""}</span>
-        </div>
-        <div style="color:var(--muted);font-size:11px;margin-top:3px">
-          age <b style="color:${a.age_days < 10 ? "var(--red)" : "var(--ink)"}">${a.age_days}d</b> ·
-          KYC ${a.kyc} · ${a.is_merchant ? "merchant" : "personal"} ·
-          lifetime ${a.lifetime_txns} txns · fan-in 24h
-          <b style="color:${a.fan_in_24h >= 5 ? "var(--red)" : "var(--ink)"}">${a.fan_in_24h}</b>
-          ${a.already_blacklisted ? ' · <b style="color:var(--red)">already blacklisted</b>' : ""}
-        </div>
-        <div style="color:var(--muted);font-size:11px;margin-top:2px">
-          24h: in ${money(a.received_24h)} · out ${money(a.sent_24h)} · ${fw}
-        </div>
-        ${acts ? `<div style="margin-top:4px">${acts}</div>` : ""}
-      </div>`;
-  }).join("");
-  return `
-    <div style="margin-top:11px;background:#111823;border:1px solid var(--line);border-radius:8px;padding:12px 14px">
-      <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px">
-        Evidence filed by the engine · ${ev.pattern || ""} ·
-        engine said ${ev.engine?.label || "—"} ${ev.engine?.score ?? ""}</div>
-      <div style="font-size:10.5px;color:var(--muted);margin:8px 0 3px">MONEY PATH</div>${hops}
-      <div style="font-size:10.5px;color:var(--muted);margin:10px 0 3px">ACCOUNTS IN THE PATH (verify against your own records)</div>${accs}
-      ${(ev.engine?.reasons || []).length ? `<div style="font-size:10.5px;color:var(--muted);margin:10px 0 3px">ENGINE SIGNALS</div>` +
-        ev.engine.reasons.map(r => `<div style="font-size:11.5px;color:var(--muted)">• ${r}</div>`).join("") : ""}
+  const accs = (ev.accounts||[]).map(a=>`
+    <div class="acc"><b>${a.vpa}</b>
+      <span class="sep">·</span> ${a.age_days} days old
+      <span class="sep">·</span> KYC ${a.kyc}
+      <span class="sep">·</span> ${a.is_merchant?"merchant":"personal"}
+      <span class="sep">·</span> ${a.fan_in_24h} senders in 24h
+      ${a.forwarded_pct!=null?`<span class="sep">·</span> passed on ${a.forwarded_pct}%`:""}</div>`).join("");
+  return `<button class="toggle" onclick="
+      this.classList.toggle('open');
+      document.getElementById('ev${idx}').classList.toggle('open');">View details
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+    <div class="ev" id="ev${idx}">
+      <div class="h">Where the money went</div>${hops}
+      <div class="h">Accounts along the way</div>${accs}
     </div>`;
 }
 
-function setStatus(ok, msg){
-  $("status").innerHTML = `<span class="dot" style="background:${ok?"#3ecf8e":"#ff5f6d"}"></span>${msg}`;
-}
+const emptyState = (icon, text) => `
+  <div class="empty">
+    <div class="ring">${icon}</div>
+    ${text}
+  </div>`;
+
+const ICON_CHECK = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+const ICON_WALLET = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12.5h2"/></svg>`;
+const ICON_CLOCK = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>`;
 
 async function load(){
+  $("refresh").classList.add("busy");
   const r = await jget("/bank/pending");
-  if(!r.ok){ setStatus(false,"backend unreachable ("+API+")"); return; }
-  setStatus(true,"connected · "+API.replace("http://",""));
+  $("refresh").classList.remove("busy");
+  if(!r.ok){ setStatus(false,"Offline"); return; }
+  setStatus(true,"Live");
   const d = r.data;
-  const pend = d.pending_account_reviews || [], liens = d.pending_reversals || [], ruled = d.bank_decisions || [];
-  $("kPend").textContent = pend.length;
-  $("kLien").textContent = liens.length;
-  $("kRuled").textContent = ruled.length;
+  const acc = d.pending_account_reviews||[], rev = d.pending_reversals||[], dec = d.bank_decisions||[];
+  $("kPend").textContent = acc.length;
+  $("kLien").textContent = rev.length;
+  $("kRuled").textContent = dec.length;
+  $("cAcc").textContent = acc.length;
+  $("cRev").textContent = rev.length;
+  $("cDec").textContent = dec.length;
 
-  /* ---- inbound account blocks ---- */
-  $("pending").innerHTML = pend.length === 0
-    ? `<div class="empty">No cases awaiting a decision.</div>`
-    : pend.map((c,i) => `
-      <div class="case" id="case${i}">
-        <div class="row">
-          <span class="vpa">${c.vpa}</span>
-          <span class="tag t-amber">PROVISIONAL BLOCK</span>
-          <span class="tag t-blue">${c.is_merchant ? "MERCHANT" : "PERSONAL"}</span>
-          <div class="spacer"></div>
-          <span style="font-size:11px;color:var(--muted)">filed ${when(c.created_at)}</span>
-        </div>
-        <div class="reason">Engine's reason: ${c.reason || "—"}</div>
-        ${evidenceHtml(c.evidence_bundle)}
-        <div class="ev">
-          <div><div class="k">Account age</div><div class="v">${c.age_days}d</div></div>
-          <div><div class="k">Type</div><div class="v">${c.is_merchant ? "Merchant" : "Personal"}</div></div>
-          <div><div class="k">Currently</div><div class="v">${c.blacklisted ? "Blocked" : "Open"}</div></div>
-        </div>
-        <div class="actions">
-          <button class="primary" data-vpa="${c.vpa}" data-i="${i}">Adjudicate on bank evidence</button>
-          <span style="font-size:11px;color:var(--muted)">runs the bank's own checks, then rules</span>
-        </div>
-        <div id="verdict${i}"></div>
-      </div>`).join("");
-
-  document.querySelectorAll("#pending button[data-vpa]").forEach(btn => {
-    btn.onclick = async () => {
-      const i = btn.dataset.i;
-      btn.disabled = true; btn.textContent = "Adjudicating…";
-      const res = await jpost("/bank/review-account", { vpa: btn.dataset.vpa });
-      const v = res.data || {};
-      const cleared = v.decision === "CLEARED";
-      $("verdict"+i).innerHTML = `
-        <div class="verdict ${cleared ? "v-ok" : "v-no"}">
-          <b>${v.decision || "ERROR"}</b> — ${v.outcome || ""}<br>${v.message || ""}
-          ${v.evidence ? `<br><span style="color:var(--muted)">bank evidence: fan-in 24h ${v.evidence.fan_in_24h},
-            age ${v.evidence.account_age_days}d, independent reports ${v.evidence.human_reports}</span>` : ""}
-        </div>`;
-      setTimeout(load, 1400);   // refresh the queue so it moves into "issued rulings"
-    };
-  });
-
-  /* ---- held reversals ---- */
-  $("liens").innerHTML = liens.length === 0
-    ? `<div class="empty">No reversals on hold.</div>`
-    : liens.map((l,i) => `
-      <div class="case" style="border-left-color:var(--blue)">
-        <div class="row">
-          <span class="vpa">TXN #${l.transaction_id}</span>
-          <span class="tag t-blue">LIEN · RQDA</span>
-          <div class="spacer"></div>
-          <span style="font-size:13px;font-weight:700">${money(l.amount)}</span>
-        </div>
-        <div class="reason">${l.payer} → ${l.payee} · reported ${when(l.created_at)}</div>
-        <div class="reason">The payer can only report. This desk reverses <b>only</b> against a
-          law-enforcement reference the operator actually holds.</div>
-        <div class="actions">
-          <input id="ref${i}" placeholder="1930 / CFCFRMS reference"
-            style="flex:1;min-width:200px;background:#0c121b;border:1px solid var(--line);
-                   border-radius:7px;color:var(--ink);padding:8px 11px;font:inherit">
-          <button class="primary" data-act="ok" data-tx="${l.transaction_id}" data-i="${i}">Approve reversal</button>
-          <button data-act="no" data-tx="${l.transaction_id}" data-i="${i}">Reject</button>
-        </div>
-        <div id="lv${i}"></div>
-      </div>`).join("");
-
-  document.querySelectorAll("#liens button[data-tx]").forEach(btn => {
-    btn.onclick = async () => {
-      const i = btn.dataset.i, approve = btn.dataset.act === "ok";
-      const ref = approve ? ($("ref"+i)?.value || "").trim() : "";
-      if (approve && !ref) {
-        $("lv"+i).innerHTML = `<div class="verdict v-no">A law-enforcement reference is required
-          before this bank can reverse a settled payment.</div>`;
-        return;
-      }
-      btn.disabled = true; btn.textContent = approve ? "Reversing…" : "Rejecting…";
-      const res = await jpost("/bank/resolve-reversal",
-                              { txn_id: Number(btn.dataset.tx), cfcfrms_ref: ref, approve });
-      const v = res.data || {};
-      const good = v.outcome === "reversed";
-      $("lv"+i).innerHTML = `<div class="verdict ${good ? "v-ok" : "v-no"}">
-        <b>${v.decision || "ERROR"}</b>${v.reason_code ? " / " + v.reason_code : ""} —
-        ${v.message || v.detail || ""}</div>`;
-      setTimeout(load, 1500);
-    };
-  });
-
-  /* ---- issued rulings ---- */
-  $("ruled").innerHTML = ruled.length === 0
-    ? `<div class="empty">No rulings issued yet.</div>`
-    : ruled.map(x => {
-        const cleared = x.status === "cleared";
-        return `<div class="case done" style="border-left-color:${cleared ? "var(--green)" : "var(--red)"}">
-          <div class="row">
-            <span class="vpa">${x.vpa}</span>
-            <span class="tag ${cleared ? "t-green" : "t-red"}">
-              ${cleared ? "CLEARED · ACCOUNT UNBLOCKED" : "CONFIRMED · STAYS BLOCKED"}</span>
-            <div class="spacer"></div>
-            <span style="font-size:11px;color:var(--muted)">${when(x.created_at)}</span>
+  /* accounts waiting */
+  $("accounts").innerHTML = acc.length===0
+    ? emptyState(ICON_CHECK, "All clear — nothing waiting on you.")
+    : acc.map((c,i)=>`
+      <div class="card" style="--i:${i}">
+        <div class="top">
+          <div class="avatar av-red">${initials(c.vpa)}</div>
+          <div>
+            ${vpaHtml(c.vpa)}
+            <div class="meta">${c.age_days} days old</div>
           </div>
-          <div class="reason">${x.reason || ""}</div>
-        </div>`;
-      }).join("");
+          <div class="spacer"></div>
+          <span class="chip c-red">High risk</span>
+        </div>
+        <p class="why">${whyLine(c.evidence_bundle, c.vpa) || c.reason || "Escalated by the engine."}</p>
+        ${evidenceBox(c.evidence_bundle, "a"+i)}
+        <div class="actions">
+          <button class="danger" data-act="confirm" data-vpa="${c.vpa}" data-i="a${i}">Block account</button>
+          <button class="good"   data-act="clear"   data-vpa="${c.vpa}" data-i="a${i}">Mark safe</button>
+        </div>
+        <div id="va${i}"></div>
+      </div>`).join("");
+
+  document.querySelectorAll('#accounts button[data-vpa]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true; const box=$("v"+b.dataset.i);
+    const res=await jpost("/bank/review-account",{vpa:b.dataset.vpa}); const v=res.data||{};
+    const cleared=v.decision==="CLEARED";
+    box.innerHTML=`<div class="verdict ${cleared?"v-ok":"v-no"}"><b>${cleared?"Marked safe":"Account blocked"}</b> — ${v.message||""}</div>`;
+    setTimeout(load,1400);
+  });
+
+  /* refunds pending */
+  $("reversals").innerHTML = rev.length===0
+    ? emptyState(ICON_WALLET, "No money on hold right now.")
+    : rev.map((l,i)=>`
+      <div class="card" style="--i:${i}">
+        <div class="top">
+          <div class="avatar av-blue">${initials(l.payer)}</div>
+          <div>
+            <span class="vpa">${handle(l.payer)} <span class="at">→</span> ${handle(l.payee)}</span>
+            <div class="meta">Refund request</div>
+          </div>
+          <div class="spacer"></div>
+          <span class="money">${money(l.amount)}</span>
+        </div>
+        <p class="why">Held for the victim. Add a police reference to send it back.</p>
+        <div class="actions">
+          <input id="ref${i}" placeholder="1930 / CFCFRMS reference">
+          <button class="primary" data-tx="${l.transaction_id}" data-i="${i}" data-ok="1">Send refund</button>
+          <button class="danger"  data-tx="${l.transaction_id}" data-i="${i}" data-ok="0">Keep on hold</button>
+        </div>
+        <div id="vr${i}"></div>
+      </div>`).join("");
+
+  document.querySelectorAll('#reversals button[data-tx]').forEach(b=>b.onclick=async()=>{
+    const ok=b.dataset.ok==="1", ref=ok?($("ref"+b.dataset.i)?.value||"").trim():"";
+    const box=$("vr"+b.dataset.i);
+    if(ok && !ref){ box.innerHTML=`<div class="verdict v-no">Add a police reference first.</div>`; return; }
+    b.disabled=true;
+    const res=await jpost("/bank/resolve-reversal",{txn_id:Number(b.dataset.tx),cfcfrms_ref:ref,approve:ok});
+    const v=res.data||{}; const good=v.outcome==="reversed";
+    box.innerHTML=`<div class="verdict ${good?"v-ok":"v-no"}"><b>${good?"Refund sent":"Kept on hold"}</b> — ${v.message||v.detail||""}</div>`;
+    setTimeout(load,1500);
+  });
+
+  /* decisions */
+  $("decisions").innerHTML = dec.length===0
+    ? emptyState(ICON_CLOCK, "No decisions yet.")
+    : dec.map((x,i)=>{ const c=x.status==="cleared";
+      return `<div class="card done" style="--i:${i}">
+        <div class="top">
+          <div class="avatar ${c?"av-green":"av-red"}">${initials(x.vpa)}</div>
+          ${vpaHtml(x.vpa)}
+          <div class="spacer"></div>
+          <span class="chip ${c?"c-green":"c-red"}">${c?"Unblocked":"Blocked"}</span>
+        </div>
+      </div>`; }).join("");
 }
 
-$("refresh").onclick = load;
-load();
-setInterval(load, 15000);   // keep the desk live
+/* micro-interaction: hairline appears under the bar once you scroll */
+const topbar = $("topbar");
+const onScroll = () => topbar.classList.toggle("stuck", window.scrollY > 4);
+window.addEventListener("scroll", onScroll, {passive:true});
+onScroll();
+
+$("refresh").onclick=load; load(); setInterval(load,15000);
 </script>
+</body>
+</html>

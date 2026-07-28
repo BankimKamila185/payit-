@@ -702,6 +702,10 @@ const API = (()=>{
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') return 'http://localhost:8001';
   return 'https://payit-ru7o.onrender.com';
 })();
+if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+  const qLink = document.querySelector('nav a[href="index.html"]');
+  if (qLink) qLink.href = 'bank.html';
+}
 const $ = (id) => document.getElementById(id);
 const money = (n) => "₹" + Number(n||0).toLocaleString("en-IN");
 async function jget(p){ const r = await fetch(API+p); return {ok:r.ok, data: await r.json().catch(()=>({}))}; }
